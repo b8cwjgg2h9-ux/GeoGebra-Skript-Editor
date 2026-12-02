@@ -9,7 +9,9 @@
     <script src="https://cdn.geogebra.org/apps/deployggb.js"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/codemirror.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/mode/javascript/javascript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/edit/matchbrackets.min.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.13/addon/hint/show-hint.min.js"></script>
 
     <style>
         body {
@@ -83,9 +85,125 @@
             border: 1px solid #f5c2c7;
             border-radius: 4px;
             display: none;
-            font-family: monospace;
-            white-space: pre-wrap;
+            font-size: 14px;
+            line-height: 1.45;
             margin-top: 10px;
+        }
+
+        #error-log code,
+        .syntax-list {
+            font-family: 'Courier New', Courier, monospace;
+        }
+
+        .follow-up {
+            margin: 6px 0;
+            font-size: 13px;
+            opacity: 0.85;
+        }
+
+        #help {
+            margin-top: 14px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #495057;
+        }
+
+        #help summary {
+            cursor: pointer;
+            font-weight: 600;
+        }
+
+        #editor-help {
+            margin: -4px 0 4px;
+            font-size: 12px;
+            color: #6c757d;
+        }
+
+        .CodeMirror-hints {
+            max-width: 92vw;
+            font-size: 13px;
+        }
+
+        .CodeMirror-scroll {
+            min-height: 160px;
+            max-height: 70vh;
+        }
+
+        #clear-first-label {
+            line-height: 40px;
+            font-size: 14px;
+            color: #343a40;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+
+        #run-status {
+            display: none;
+            margin-bottom: 10px;
+            padding: 8px 14px;
+            border-radius: 6px;
+            font-size: 14px;
+            border: 1px solid #ced4da;
+            background: #e9ecef;
+            color: #343a40;
+        }
+
+        #run-status.ok {
+            border-color: #a3cfbb;
+            background: #d1e7dd;
+            color: #0a3622;
+        }
+
+        #run-status.fail {
+            border-color: #f5c2c7;
+            background: #f8d7da;
+            color: #842029;
+        }
+
+        .CodeMirror .line-error {
+            background: #f8d7da;
+        }
+
+        .CodeMirror .line-followup {
+            background: #fdf0f1;
+        }
+
+        .line-link {
+            cursor: pointer;
+            text-decoration: underline;
+        }
+
+        #suite-app {
+            padding: 9px 10px;
+            font-size: 14px;
+            border: 1px solid #6c757d;
+            border-radius: 4px;
+            background: white;
+            color: #343a40;
+        }
+
+        button:disabled {
+            opacity: 0.55;
+            cursor: default;
+        }
+
+        #hint-box {
+            display: none;
+            margin-top: 10px;
+            padding: 10px 14px;
+            border: 1px solid #ffe69c;
+            background: #fff3cd;
+            color: #664d03;
+            border-radius: 6px;
+            font-size: 14px;
+            line-height: 1.5;
+        }
+
+        .action-link {
+            color: inherit;
+            font-weight: 600;
+            text-decoration: underline;
+            cursor: pointer;
         }
 
         .syntax-suggestion {
@@ -105,16 +223,27 @@
 
     <div id="script-container">
         <div id="controls">
-            <button onclick="executeScript()">Skript ausführen</button>
+            <button id="run-btn" onclick="executeScript()" disabled title="Tastenkürzel: Strg+Enter (Mac: Cmd+Enter)">Skript ausführen</button>
             <button id="app-toggle-btn" class="clear-btn" onclick="toggleGeoGebraApp()">Zu Classic wechseln</button>
+            <select id="suite-app" onchange="switchSuiteApp(this.value)" title="Rechner der Suite auswählen">
+                <option value="graphing">Suite: Grafikrechner</option>
+                <option value="geometry">Suite: Geometrie</option>
+                <option value="3d">Suite: 3D-Rechner</option>
+                <option value="cas">Suite: CAS</option>
+                <option value="probability">Suite: Wahrscheinlichkeit</option>
+            </select>
+            <button class="clear-btn" onclick="pasteScript()" title="Ersetzt das Skript durch den Inhalt der Zwischenablage">Einfügen</button>
             <button class="clear-btn" onclick="clearScript()">Skript löschen</button>
             <button class="clear-btn" onclick="clearGeoGebra()">GeoGebra leeren</button>
+            <label id="clear-first-label" title="Leert GeoGebra vor jedem Ausführen, damit ein korrigiertes Skript nicht auf Reste des vorigen Laufs trifft. Abwählen, um ein Skript an eine bestehende Konstruktion anzufügen.">
+                <input type="checkbox" id="clear-first" checked onchange="rememberClearFirst()"> vor dem Ausführen leeren</label>
             <span id="dict-status"
                 style="line-height: 40px; margin-left: auto; color: #666; font-size: 13px;">Wörterbuch lädt...</span>
             <span id="version-info"
-                style="line-height: 40px; color: #999; font-size: 11px;">Version 26.4</span>
+                style="line-height: 40px; color: #999; font-size: 11px;">Version 26.4.21</span>
         </div>
 
+        <div id="run-status" role="status" aria-live="polite"></div>
         <textarea id="script-input">
 A=Punkt({(0,0)})  
 B=Punkt({(3,0)}) 
@@ -130,40 +259,197 @@ Liste={a,b,c}
 Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Length(Liste)) ) 
         </textarea>
 
+        <div id="editor-help">Strg+Enter führt das Skript aus · Strg+Leertaste schlägt Befehle mit ihrer Syntax vor · // beginnt einen Kommentar</div>
         <div id="error-log"></div>
+        <div id="hint-box"></div>
+
+        <details id="help">
+            <summary>Kurzanleitung</summary>
+            <ol>
+                <li>Skript aus dem Chat kopieren und mit <b>Einfügen</b> oder Strg+V in das Skriptfeld setzen. Codezäune,
+                    Zeilennummern und typografische Zeichen aus dem Chat räumt der Editor selbst weg.</li>
+                <li>Umgebung wählen: <b>Classic</b> für Konstruktionen mit Darstellung, 3D und Rechnungen mit Parametern
+                    (solche Zeilen rechnet der Editor selbst im CAS). Die <b>Suite</b> mit dem passenden Rechner, zum
+                    Beispiel CAS für Aufgaben wie im Prüfungsmodus.</li>
+                <li><b>Skript ausführen</b>. Die Statuszeile zeigt das Ergebnis; fehlerhafte Zeilen sind rot markiert und
+                    unter dem Skript erklärt.</li>
+                <li>Fehler im Skriptfeld korrigieren und erneut ausführen. GeoGebra wird vorher geleert, solange das
+                    Häkchen gesetzt ist.</li>
+            </ol>
+        </details>
     </div>
 
     <script>
         var ggbApplet;
         var editor;
 
-        var commandDict = {};
         var germanCommands = [];
         var germanToEnglish = {};
         // Alle Befehlsnamen (englisch und deutsch, klein geschrieben) – auch die, deren deutscher
         // Name mit dem englischen übereinstimmt und daher keine eigene Übersetzungszeile hat.
         var allCommandNames = new Set();
-        var commandRegexCache = {};
+        // Alle Befehle mit Anzeigenamen (deutsch, sonst englisch) und allen Syntaxvarianten – auch die
+        // Befehle ohne eigene deutsche Übersetzung (Text, Integral, Normal, Element …).
+        var commandInfo = {};
+        var displayCommands = [];
+        // Für die Korrektur der Groß-/Kleinschreibung von Befehlen.
+        var lowerToEnglish = {};
+        var englishCommands = new Set();
+        var scriptDefinedNames = new Set();
+        var caseFixes = [];
 
         var currentCommandFailed = false;
         var currentGeoGebraApp = "suite";
         var applet;
+        var scriptRunning = false;
+        var markedLines = [];
+        // Bereinigte Fassung des zuletzt ausgeführten Skripts, sofern der Editor etwas korrigiert hat.
+        var cleanedScript = "";
 
         window.myGeoGebraErrorHandler = function () {
             currentCommandFailed = true;
         };
 
+        // Syntaxhervorhebung für GeoGebra-Skripte: Kommentare, Texte, Zahlen, Befehle und eingebaute Funktionen.
+        // Ein Name vor einer Klammer, der nicht eingefärbt wird, ist kein Befehl – so fallen Tippfehler sofort auf.
+        CodeMirror.defineMode("geogebra", function () {
+            return {
+                token: function (stream) {
+                    if (stream.eatSpace()) return null;
+                    if (stream.match("//") || stream.peek() === "#") { stream.skipToEnd(); return "comment"; }
+                    if (stream.match(/^"(?:[^"\\]|\\.)*"?/)) return "string";
+                    if (stream.match(/^\d+(?:\.\d+)?/)) return "number";
+                    const word = stream.match(/^(?:[A-Za-zÄÖÜäöüßα-ωΑ-Ω][A-Za-z0-9ÄÖÜäöüßα-ωΑ-Ω]*)/);
+                    if (word) {
+                        if (!stream.match(/^\s*[\[(]/, false)) return null;
+                        if (Object.prototype.hasOwnProperty.call(germanToEnglish, word[0]) || englishCommands.has(word[0])) return "keyword";
+                        return BUILTIN_FUNCTIONS.includes(word[0]) ? "builtin" : null;
+                    }
+                    stream.next();
+                    return null;
+                }
+            };
+        });
+
+        function commandHints(cm) {
+            // Vorschläge zu einem angefangenen Befehlsnamen, je Syntaxvariante eine Zeile (Strg+Leertaste).
+            const cur = cm.getCursor(), text = cm.getLine(cur.line);
+            let start = cur.ch;
+            while (start > 0 && /[A-Za-zÄÖÜäöüß]/.test(text[start - 1])) start--;
+            const prefix = text.slice(start, cur.ch).toLowerCase();
+            if (prefix.length < 2) return null;
+            const list = [];
+            const names = displayCommands.filter(name => name.toLowerCase().startsWith(prefix)).sort((a, b) => a.localeCompare(b, "de"));
+            for (const name of names.slice(0, 15)) {
+                const variants = allSyntax(commandInfo[name.toLowerCase()]);
+                (variants.length > 0 ? variants : ["[ ]"]).slice(0, 5).forEach(variant => {
+                    list.push({
+                        text: name + "(",
+                        displayText: name + variant.trim().replace(/^[A-Za-z]*[\[(]\s?/, "(").replace(/\s?[\])]$/, ")")
+                    });
+                });
+            }
+            return list.length > 0 ? { list: list, from: CodeMirror.Pos(cur.line, start), to: cur } : null;
+        }
+
         window.onload = function () {
             editor = CodeMirror.fromTextArea(document.getElementById("script-input"), {
                 lineNumbers: true,
-                mode: "javascript",
+                mode: "geogebra",
                 theme: "default",
-                matchBrackets: true
+                matchBrackets: true,
+                extraKeys: {
+                    "Ctrl-Enter": executeScript, "Cmd-Enter": executeScript,
+                    "Ctrl-Space": cm => cm.showHint({ hint: commandHints, completeSingle: false })
+                }
             });
+            try {
+                const stored = localStorage.getItem("ggbEditorClearFirst");
+                if (stored !== null) document.getElementById("clear-first").checked = stored === "1";
+            } catch (e) { }
+
+            // Fehlermarkierungen verschwinden, sobald am Skript weitergeschrieben wird.
+            editor.on("change", clearLineMarks);
 
             loadDictionary();
             injectGeoGebraApp();
         };
+
+        function setStatus(kind, html) {
+            // kind: "ok" (grün), "fail" (rot) oder "" (neutral); leerer Text blendet die Zeile aus.
+            const box = document.getElementById("run-status");
+            box.className = kind;
+            box.innerHTML = html;
+            box.style.display = html ? "block" : "none";
+        }
+
+        function clearLineMarks() {
+            markedLines.forEach(mark => editor.removeLineClass(mark.handle, "background", mark.cls));
+            markedLines = [];
+        }
+
+        function markErrorLines(problems) {
+            // Fehlerzeilen kräftig, Folgefehler blass hinterlegen.
+            clearLineMarks();
+            problems.forEach(p => {
+                const cls = p.followUp ? "line-followup" : "line-error";
+                markedLines.push({ handle: editor.addLineClass(p.line - 1, "background", cls), cls: cls });
+            });
+        }
+
+        function jumpToLine(n) {
+            editor.focus();
+            editor.setCursor({ line: n - 1, ch: 0 });
+            editor.scrollIntoView({ line: n - 1, ch: 0 }, 80);
+        }
+
+        function clearMessages() {
+            setStatus("", "");
+            document.getElementById("error-log").style.display = "none";
+            showCasInfo([]);
+            showNotes([]);
+            clearLineMarks();
+        }
+
+        function rememberClearFirst() {
+            try { localStorage.setItem("ggbEditorClearFirst", document.getElementById("clear-first").checked ? "1" : "0"); } catch (e) { }
+        }
+
+        function scrollToMessages() {
+            const first = ["error-log", "cas-info", "hint-box"].map(id => document.getElementById(id))
+                .find(box => box && box.style.display !== "none");
+            if (first) first.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+        async function pasteScript() {
+            // Ersetzt das Skript durch den Inhalt der Zwischenablage. Der Browser fragt dafür um Erlaubnis.
+            try {
+                const text = await navigator.clipboard.readText();
+                if (!text.trim()) {
+                    setStatus("", "Die Zwischenablage enthält keinen Text.");
+                    return;
+                }
+                editor.setValue(text);
+                clearMessages();
+                setStatus("", "Skript aus der Zwischenablage eingefügt. Starten mit „Skript ausführen“ oder Strg+Enter.");
+                editor.focus();
+            } catch (error) {
+                setStatus("", "Der Browser gibt die Zwischenablage nicht frei. Bitte in das Skriptfeld klicken und mit Strg+V (Mac: Cmd+V) einfügen.");
+            }
+        }
+
+        function applyCleanedScript() {
+            // Übernimmt die bereinigte Fassung des letzten Laufs in den Editor (Zeilennummern bleiben gleich).
+            if (!cleanedScript) return;
+            editor.setValue(cleanedScript);
+            setStatus("", "Bereinigtes Skript übernommen. Starten mit „Skript ausführen“ oder Strg+Enter.");
+        }
+
+        function updateRunButton() {
+            const ready = typeof ggbApplet !== "undefined" && !!ggbApplet;
+            document.getElementById("run-btn").disabled = !ready;
+            if (!ready) setStatus("", "GeoGebra lädt …");
+        }
 
         function getAppletHeight() {
             return Math.max(window.innerHeight * 0.55, 450);
@@ -182,6 +468,9 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 "errorDialogsActive": false,
                 "appletOnLoad": function (api) {
                     ggbApplet = api;
+                    updateRunButton();
+                    setStatus("", "");
+                    syncSuiteSelect();
                     // CAS vorwärmen: Die erste CAS-Rechnung nach dem Laden liefert sonst
                     // falsche Ergebnisse (z. B. leere Lösungsmenge bei Löse).
                     try { api.evalCommandCAS("1+1"); } catch (e) { }
@@ -200,18 +489,70 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 : "Zu Suite wechseln";
         }
 
+        function currentSuiteApp() {
+            // Aktiver Rechner der Suite laut Konstruktions-XML: graphing, geometry, 3d, cas, probability.
+            if (currentGeoGebraApp !== "suite" || !ggbApplet) return "";
+            try { return (ggbApplet.getXML().match(/subApp="([^"]*)"/) || [])[1] || ""; } catch (e) { return ""; }
+        }
+
+        function syncSuiteSelect() {
+            // Zeigt die Rechnerauswahl nur in der Suite und gleicht sie mit dem tatsächlich aktiven Rechner ab
+            // (der Rechner lässt sich auch im Applet selbst wechseln).
+            const select = document.getElementById("suite-app");
+            select.style.display = currentGeoGebraApp === "suite" ? "" : "none";
+            const active = currentSuiteApp();
+            if (active && [...select.options].some(option => option.value === active)) select.value = active;
+        }
+
+        async function switchSuiteApp(code) {
+            if (!ggbApplet || currentGeoGebraApp !== "suite" || scriptRunning) return;
+            clearMessages();
+            document.getElementById("run-btn").disabled = true;
+            setStatus("", "Rechner wird gewechselt …");
+            try { ggbApplet.switchCalculator(code); } catch (e) { }
+            // Der Wechsel lädt Programmteile nach. Erst weiterarbeiten, wenn der neue Rechner aktiv ist.
+            for (let ms = 0; ms < 15000 && currentSuiteApp() !== code; ms += 250) {
+                await new Promise(r => setTimeout(r, 250));
+            }
+            await new Promise(r => setTimeout(r, 500));
+            if (code === "cas") await waitForCas();
+            syncSuiteSelect();
+            document.getElementById("run-btn").disabled = false;
+            setStatus("", "");
+        }
+
+        async function runIn(target) {
+            // Wechselt nach Classic ("classic") oder zu einem Rechner der Suite ("cas", "3d", …)
+            // und führt das Skript dort erneut aus. Wird von den Verweisen in den Meldungen aufgerufen.
+            if (scriptRunning) return;
+            const wanted = target === "classic" ? "classic" : "suite";
+            if (currentGeoGebraApp !== wanted) {
+                toggleGeoGebraApp();
+                for (let ms = 0; ms < 45000 && !ggbApplet; ms += 250) await new Promise(r => setTimeout(r, 250));
+                await new Promise(r => setTimeout(r, 1000));
+            }
+            if (wanted === "suite" && currentSuiteApp() !== target) await switchSuiteApp(target);
+            await executeScript();
+        }
+
         function injectGeoGebraApp() {
+            // Das bisherige Applet sauber entfernen, sonst läuft es unsichtbar im Hintergrund weiter.
+            if (ggbApplet && typeof ggbApplet.remove === "function") {
+                try { ggbApplet.remove(); } catch (e) { }
+            }
             ggbApplet = null;
             currentCommandFailed = false;
             document.getElementById("ggb-container").outerHTML = '<div id="ggb-container"></div>';
             applet = new GGBApplet(createAppletParameters(currentGeoGebraApp), true);
             applet.inject("ggb-container");
             updateAppToggleButton();
+            updateRunButton();
+            syncSuiteSelect();
         }
 
         function toggleGeoGebraApp() {
             currentGeoGebraApp = currentGeoGebraApp === "suite" ? "classic" : "suite";
-            document.getElementById("error-log").style.display = "none";
+            clearMessages();
             injectGeoGebraApp();
         }
 
@@ -223,7 +564,9 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 }
                 const text = await response.text();
                 parseProperties(text);
-                document.getElementById('dict-status').innerHTML = "Wörterbuch geladen (" + germanCommands.length + " Befehle)";
+                document.getElementById('dict-status').innerHTML = "Wörterbuch geladen (" + displayCommands.length + " Befehle)";
+                // Neu einfärben: Erst jetzt sind die Befehlsnamen bekannt.
+                if (editor) editor.setOption("mode", "geogebra");
             } catch (error) {
                 document.getElementById('dict-status').innerHTML = "<span style='color:red;'>Fehler: command_de.json nicht gefunden! Bitte über lokalen Server ausführen.</span>";
             }
@@ -255,41 +598,78 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                     if (!germanCommands.includes(germanCmd)) {
                         germanCommands.push(germanCmd);
                     }
-
-                    const syntax = map[englishCmd + '.Syntax'] || map[englishCmd + '.SyntaxCAS'];
-                    if (syntax) {
-                        commandDict[germanCmd.toLowerCase()] = {
-                            german: germanCmd,
-                            syntax: syntax.split('\n')
-                        };
-                    }
                 }
             }
             germanCommands.sort((a, b) => b.length - a.length);
 
-            for (let deCmd of germanCommands) {
-                commandRegexCache[deCmd] = new RegExp("(^|[^a-zA-ZäöüÄÖÜß_])(" + deCmd + ")(?=\\s*[\\[\\(])", "g");
+            const splitSyntax = value => value ? value.split('\n') : [];
+            const englishNames = [...new Set(Object.keys(map).map(key => key.split('.')[0]))];
+            for (let englishCmd of englishNames) {
+                const name = map[englishCmd] || englishCmd;
+                const info = {
+                    name: name,
+                    english: englishCmd,
+                    syntax: splitSyntax(map[englishCmd + '.Syntax']),
+                    syntaxCAS: splitSyntax(map[englishCmd + '.SyntaxCAS']),
+                    syntax3D: splitSyntax(map[englishCmd + '.Syntax3D'])
+                };
+                const existing = commandInfo[name.toLowerCase()];
+                if (existing) {
+                    // Zwei englische Befehle mit demselben deutschen Namen (Mittelpunkt, Umfang): Varianten zusammenlegen.
+                    existing.syntax = existing.syntax.concat(info.syntax);
+                    existing.syntaxCAS = existing.syntaxCAS.concat(info.syntaxCAS);
+                    existing.syntax3D = existing.syntax3D.concat(info.syntax3D);
+                } else {
+                    commandInfo[name.toLowerCase()] = info;
+                    displayCommands.push(name);
+                }
+            }
+            // Kleingeschriebener Name -> englischer Befehl. Deutsche Namen haben Vorrang
+            // (deutsch „Binomial“ ist BinomialDist).
+            for (let englishCmd of englishNames) {
+                englishCommands.add(englishCmd);
+                lowerToEnglish[englishCmd.toLowerCase()] = englishCmd;
+            }
+            for (let germanCmd of germanCommands) lowerToEnglish[germanCmd.toLowerCase()] = germanToEnglish[germanCmd];
+
+            // Englische Namen als Ausweichschlüssel, ohne deutsche Namen zu überschreiben
+            // (deutsch „Binomial“ ist BinomialDist, englisch „Binomial“ der Binomialkoeffizient).
+            for (let englishCmd of englishNames) {
+                const key = englishCmd.toLowerCase();
+                const germanKey = (map[englishCmd] || englishCmd).toLowerCase();
+                if (!commandInfo[key]) commandInfo[key] = commandInfo[germanKey];
             }
         }
 
+        function commandForName(name) {
+            // Englischer Befehl zu einem Namen vor einer Klammer, sonst "". GeoGebra unterscheidet Groß- und
+            // Kleinschreibung (kreis, SETZEFARBE und circle scheitern); der Editor korrigiert sie – außer der Name
+            // gehört einer eingebauten Funktion oder einem Objekt aus dem Skript.
+            if (Object.prototype.hasOwnProperty.call(germanToEnglish, name)) return germanToEnglish[name];
+            if (englishCommands.has(name)) return "";
+            const lower = name.toLowerCase();
+            if (!Object.prototype.hasOwnProperty.call(lowerToEnglish, lower) || BUILTIN_FUNCTIONS.includes(name) ||
+                scriptDefinedNames.has(name) || (ggbApplet && ggbApplet.exists(name))) return "";
+            const info = commandInfo[lower];
+            const fix = name + " → " + (info ? info.name : lowerToEnglish[lower]);
+            if (!caseFixes.includes(fix)) caseFixes.push(fix);
+            return lowerToEnglish[lower];
+        }
+
         function translateLineToEnglish(line) {
-            let strings = [];
-            let tempLine = line.replace(/"([^"\\]*(\\.[^"\\]*)*)"/g, function (match) {
-                strings.push(match);
-                return '"__STR_' + (strings.length - 1) + '__"';
-            });
-
-            for (let deCmd of germanCommands) {
-                let engCmd = germanToEnglish[deCmd];
-                let regex = commandRegexCache[deCmd];
-                tempLine = tempLine.replace(regex, "$1" + engCmd);
+            // Ein Durchgang über alle Namen vor einer Klammer: Jeder deutsche Befehlsname wird genau einmal
+            // übersetzt. Beim früheren Ersetzen Befehl für Befehl wurde BinomialKoeffizient erst zu Binomial
+            // und dann – weil „Binomial“ auch ein deutscher Name ist – fälschlich zu BinomialDist.
+            const masked = maskStrings(line);
+            const re = /[A-Za-zÄÖÜäöüß_][A-Za-z0-9ÄÖÜäöüß_]*(?=\s*[\[(])/g;
+            let out = "", last = 0, m;
+            while ((m = re.exec(masked)) !== null) {
+                const english = commandForName(m[0]);
+                if (!english) continue;
+                out += line.substring(last, m.index) + english;
+                last = m.index + m[0].length;
             }
-
-            for (let i = 0; i < strings.length; i++) {
-                tempLine = tempLine.replace('"__STR_' + i + '__"', strings[i]);
-            }
-
-            return tempLine;
+            return out + line.substring(last);
         }
 
         function isEscaped(text, index) {
@@ -307,6 +687,118 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 .replace(/>/g, "&gt;")
                 .replace(/"/g, "&quot;")
                 .replace(/'/g, "&#39;");
+        }
+
+        function cleanLine(raw) {
+            // Entfernt typische Rückstände aus Chat-Antworten, bevor GeoGebra die Zeile sieht.
+            // Rückgabe: bereinigter Text und eine Liste der Änderungen für den Hinweiskasten.
+            let text = raw.replace(/[\u200B-\u200D\uFEFF]/g, "").replace(/\u00A0/g, " ");
+            const changes = [];
+            if (/^\s*(```|~~~)/.test(text)) {
+                return { text: "", changes: ["Markdown-Codezaun übersprungen"] };
+            }
+            const numbered = text.match(/^\s*\d+[.)]\s+(?=[A-Za-zÄÖÜäöüß$])/);
+            if (numbered) {
+                text = text.substring(numbered[0].length);
+                changes.push("Zeilennummer am Anfang entfernt");
+            }
+            if (/[“”„‟«»]/.test(text)) {
+                text = text.replace(/[“”„‟«»]/g, '"');
+                changes.push("typografische Anführungszeichen ersetzt");
+            }
+            // Rechenzeichen aus Textverarbeitungen – nur außerhalb von Zeichenketten.
+            let out = "", inString = false, replaced = false;
+            const signs = { "\u2212": "-", "\u00B7": "*", "\u22C5": "*", "\u00D7": "*", "\u00F7": "/" };
+            for (let i = 0; i < text.length; i++) {
+                const ch = text[i];
+                if (ch === '"' && !isEscaped(text, i)) inString = !inString;
+                if (!inString && signs[ch]) { out += signs[ch]; replaced = true; }
+                else out += ch;
+            }
+            if (replaced) changes.push("Rechenzeichen (−, ·, ×, ÷) durch -, *, / ersetzt");
+            // Mehrstelliger Index ohne geschweifte Klammern: GeoGebra liest bei T_Tangente nur das „T“ als Index.
+            const maskedOut = maskStrings(out);
+            const indexRe = /([A-Za-zÄÖÜäöüßα-ωΑ-Ω0-9])_([A-Za-z0-9ÄÖÜäöüß]{2,})(?![A-Za-z0-9ÄÖÜäöüß{])/g;
+            let fixed = "", last = 0, im;
+            while ((im = indexRe.exec(maskedOut)) !== null) {
+                fixed += out.substring(last, im.index) + im[1] + "_{" + im[2] + "}";
+                last = im.index + im[0].length;
+            }
+            if (last > 0) {
+                out = fixed + out.substring(last);
+                changes.push("Index in geschweifte Klammern gesetzt (zum Beispiel T_Tangente → T_{Tangente})");
+            }
+            // Schreibweisen aus Chat-Antworten und Schulheften – nur außerhalb von Zeichenketten.
+            const outside = fn => out.split(/("(?:[^"\\]|\\.)*")/).map((part, idx) => idx % 2 ? part : fn(part)).join("");
+            let stage = out;
+            out = outside(part => {
+                let p = part, prev;
+                do {
+                    prev = p;
+                    p = p.replace(/\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, "($1)/($2)")
+                        .replace(/\\sqrt\s*\[([^\[\]{}]*)\]\s*\{([^{}]*)\}/g, "nroot($2,$1)")
+                        .replace(/\\sqrt\s*\{([^{}]*)\}/g, "sqrt($1)");
+                } while (p !== prev);
+                return p.replace(/\\(cdot|times)(?![A-Za-z])/g, "*").replace(/\\(left|right)(?![A-Za-z])/g, "")
+                    .replace(/\\pi(?![A-Za-z])/g, "pi").replace(/\\(sin|cos|tan|ln|log|exp)(?![A-Za-z])/g, "$1").replace(/\\[,;! ]/g, "");
+            });
+            if (out !== stage) changes.push("LaTeX-Schreibweise (\\frac, \\sqrt, \\cdot) in GeoGebra-Schreibweise umgesetzt");
+            stage = out;
+            out = outside(part => part.replace(/\^\{([^{}]*)\}/g, "^($1)"));
+            if (out !== stage) changes.push("Exponent in runde Klammern gesetzt (2^{x} → 2^(x))");
+            stage = out;
+            const num = "-?\\d+(?:[.,]\\d+)?";
+            const coordRe = new RegExp("\\(\\s*(" + num + ")\\s*([;|])\\s*(" + num + ")(?:\\s*[;|]\\s*(" + num + "))?\\s*\\)", "g");
+            out = outside(part => part.replace(coordRe, (m, a, sep, b, c) => {
+                if (sep === ";" && !/,/.test(m)) return m;      // (2; 3) sind Polarkoordinaten
+                return "(" + [a, b, c].filter(v => v !== undefined).map(v => v.replace(",", ".")).join(", ") + ")";
+            }));
+            if (out !== stage) changes.push("Koordinaten in Schulschreibweise gelesen, zum Beispiel (3,5|4) als (3.5, 4)");
+            // Ein Komma zwischen Ziffern außerhalb aller Klammern kann nur ein Dezimalkomma sein.
+            let depth = 0, inStr = false, dec = "", decFixed = false;
+            for (let i = 0; i < out.length; i++) {
+                const ch = out[i];
+                if (ch === '"' && !isEscaped(out, i)) inStr = !inStr;
+                if (!inStr) {
+                    if ("([{".includes(ch)) depth++;
+                    else if (")]}".includes(ch)) depth--;
+                    else if (ch === "," && depth === 0 && /\d/.test(out[i - 1] || "") && /\d/.test(out[i + 1] || "")) { dec += "."; decFixed = true; continue; }
+                }
+                dec += ch;
+            }
+            if (decFixed) { out = dec; changes.push("Dezimalkomma durch Punkt ersetzt (2,5 → 2.5)"); }
+            return { text: out, changes: changes };
+        }
+
+        const GREEK_NAMES = { alpha: "α", beta: "β", gamma: "γ", delta: "δ" };
+
+        function greekNames(lines) {
+            // beta und gamma sind in GeoGebra Funktionsnamen: gamma=Winkel(…) legt stattdessen gamma_{1} an, und
+            // jede spätere Zeile mit gamma scheitert. Kommen sie im Skript als Objektnamen vor, werden sie – zusammen
+            // mit alpha und delta, damit die Beschriftung einheitlich bleibt – durch griechische Buchstaben ersetzt.
+            const name = "(^|[^A-Za-z0-9ÄÖÜäöüß_.\\\\])(NAMES)(?![A-Za-z0-9ÄÖÜäöüß]|\\s*[\\[(])";
+            const reserved = new RegExp(name.replace("NAMES", "beta|gamma"));
+            if (!lines.some(line => reserved.test(maskStrings(stripComments(line))))) return { lines: lines, note: "" };
+            const re = new RegExp(name.replace("NAMES", Object.keys(GREEK_NAMES).join("|")), "g");
+            const used = [];
+            const replaced = lines.map(line => {
+                const masked = maskStrings(line);
+                let out = "", last = 0, m;
+                re.lastIndex = 0;
+                while ((m = re.exec(masked)) !== null) {
+                    const start = m.index + m[1].length;
+                    out += line.substring(last, start) + GREEK_NAMES[m[2]];
+                    last = start + m[2].length;
+                    if (!used.includes(m[2])) used.push(m[2]);
+                }
+                return out + line.substring(last);
+            });
+            const list = Object.keys(GREEK_NAMES).filter(n => used.includes(n)).map(n => n + " → " + GREEK_NAMES[n]).join(", ");
+            return {
+                lines: replaced,
+                note: "Automatisch angepasst: „beta“ und „gamma“ sind in GeoGebra Funktionsnamen und als Objektnamen nicht möglich. " +
+                    "Das Skript wurde deshalb mit griechischen Buchstaben ausgeführt (" + list + ")."
+            };
         }
 
         function stripComments(line) {
@@ -340,22 +832,570 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
         }
 
         function findBestMatches(inputCmd) {
+            // Ähnliche Befehlsnamen: Tippfehler (Editierabstand, je nach Wortlänge höchstens 1 bis 3),
+            // enthaltene Namen (Höhenschnittpunkt -> Schnittpunkt) und gleicher Wortanfang (Extrempunkt -> Extremum).
             let matches = [];
             let lowerInput = inputCmd.toLowerCase();
-            for (let cmd of germanCommands) {
+            const limit = lowerInput.length <= 4 ? 1 : (lowerInput.length <= 7 ? 2 : 3);
+            for (let cmd of displayCommands) {
                 let lowerCmd = cmd.toLowerCase();
+                if (lowerCmd === lowerInput) continue;
                 let dist = getLevenshteinDistance(lowerInput, lowerCmd);
-                if (dist <= 3 || lowerCmd.includes(lowerInput)) {
-                    matches.push({ cmd: cmd, dist: dist });
+                let score = null;
+                if (dist <= limit) {
+                    score = dist;
+                } else if (lowerCmd.length >= 6 && lowerInput.includes(lowerCmd)) {
+                    score = 4 + (lowerInput.length - lowerCmd.length) / 100;
+                } else if (lowerInput.length >= 5 && lowerCmd.includes(lowerInput)) {
+                    score = 5 + (lowerCmd.length - lowerInput.length) / 100;
+                } else {
+                    let prefix = 0;
+                    while (prefix < lowerInput.length && prefix < lowerCmd.length && lowerInput[prefix] === lowerCmd[prefix]) prefix++;
+                    if (prefix >= 5 && prefix >= lowerInput.length / 2) score = 6 + dist / 100;
                 }
+                if (score !== null) matches.push({ cmd: cmd, dist: score });
             }
             matches.sort((a, b) => a.dist - b.dist);
             return matches.slice(0, 3);
         }
 
-        function extractCommandName(line) {
-            let match = line.match(/(?:=\s*)?([A-Za-zÄÖÜäöüß]+)\s*[[(]/);
-            return match ? match[1] : null;
+        // ---------- Zeilenanalyse für verständliche Fehlermeldungen ----------
+
+        const KNOWN_CONSTANTS = [
+            "true", "false", "pi", "π", "e", "ℯ", "i", "x", "y", "z", "inf", "infinity", "∞",
+            "xachse", "yachse", "zachse", "xaxis", "yaxis", "zaxis", "xoyebene", "xoyplane",
+            "rot", "red", "grün", "green", "blau", "blue", "gelb", "yellow",
+            "orange", "lila", "purple", "purpur", "cyan", "magenta",
+            "schwarz", "black", "weiß", "weiss", "white", "grau", "gray",
+            "grey", "braun", "brown", "pink", "rosa"
+        ];
+
+        const BUILTIN_FUNCTIONS = ["sin", "cos", "tan", "cot", "sec", "csc", "cosec", "arcsin", "arccos", "arctan", "arccot",
+            "asin", "acos", "atan", "acot", "atan2", "sinh", "cosh", "tanh", "coth", "sech", "csch", "asinh", "acosh", "atanh",
+            "arsinh", "arcosh", "artanh", "arcsinh", "arccosh", "arctanh", "exp", "ln", "log", "lg", "ld", "log10", "log2",
+            "sqrt", "cbrt", "nroot", "abs", "sgn", "sign", "floor", "ceil", "round", "random", "gamma", "beta", "erf", "zeta",
+            "psi", "polygamma", "gammaRegularized", "betaRegularized", "cosIntegral", "sinIntegral", "expIntegral",
+            "real", "imaginary", "conjugate", "arg", "alt", "x", "y", "z", "fractionalPart",
+            // Umkehrfunktionen mit Ergebnis in Grad (deutsch mit g, englisch mit d)
+            "asind", "acosd", "atand", "arcsind", "arccosd", "arctand", "asing", "acosg", "atang"];
+
+        // Befehle, die eine eigene Laufvariable oder Lösungsvariable mitbringen (ab dem zweiten Argument).
+        const BINDING_COMMANDS = ["sequence", "sum", "product", "zip", "curve", "curvecartesian", "surface", "iterationlist",
+            "iteration", "solve", "solutions", "nsolve", "nsolutions", "csolve", "csolutions", "derivative", "integral",
+            "limit", "limitabove", "limitbelow", "taylorpolynomial", "substitute", "keepif", "removeif", "countif",
+            "solveode", "coefficients", "degree", "factor", "expand", "implicitderivative", "nderivative"];
+
+        // Häufig von Chatbots erfundene Befehle mit dem Weg, der in GeoGebra tatsächlich funktioniert.
+        const KNOWN_MISTAKES = {
+            "umkreis": "Den Kreis durch drei Punkte liefert Kreis(A, B, C). Der Umkreismittelpunkt ist der Schnittpunkt zweier Mittelsenkrechten.",
+            "höhenschnittpunkt": "Zwei Höhen als Senkrechte(A, Gerade(B, C)) und Senkrechte(B, Gerade(A, C)) anlegen und mit Schnittpunkt(…, …) schneiden.",
+            "dreieck": "Ein Dreieck ist Vieleck(A, B, C).",
+            "viereck": "Ein Viereck ist Vieleck(A, B, C, D).",
+            "rechteck": "Ein Rechteck ist Vieleck(A, B, C, D) mit vier passenden Eckpunkten.",
+            "quadrat": "Ein Quadrat über der Strecke AB ist Vieleck(A, B, 4).",
+            "zeigeobjekt": "Sichtbarkeit einmalig setzen: SetzeSichtbarInGrafikansicht(Objekt, 1, true). Dauerhaft an eine Bedingung koppeln: SetzeBedingungUmObjektAnzuzeigen(Objekt, Bedingung).",
+            "versteckeobjekt": "Ausblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, false).",
+            "verbergeobjekt": "Ausblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, false).",
+            "ausblenden": "Ausblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, false).",
+            "einblenden": "Einblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, true).",
+            "setzesichtbar": "Der Befehl heißt SetzeSichtbarInGrafikansicht(Objekt, 1, true).",
+            "setzesichtbarkeit": "Der Befehl heißt SetzeSichtbarInGrafikansicht(Objekt, 1, true).",
+            "verstecke": "Ausblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, false).",
+            "verberge": "Ausblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, false).",
+            "zeige": "Einblenden: SetzeSichtbarInGrafikansicht(Objekt, 1, true).",
+            "spur": "Die Spur schaltet SetzeSpur(Objekt, true) ein.",
+            "wertetabelle": "Eine Tabelle entsteht mit TabellenText(Liste, Liste) oder in der Tabellenansicht mit FülleSpalte(Spalte, Liste).",
+            "für": "Schleifen gibt es nicht. Wiederholungen über Folge(Ausdruck, Variable, Start, Ende) oder Wiederhole(Anzahl, Skriptbefehl).",
+            "for": "Schleifen gibt es nicht. Wiederholungen über Folge(Ausdruck, Variable, Start, Ende) oder Wiederhole(Anzahl, Skriptbefehl).",
+            "schleife": "Schleifen gibt es nicht. Wiederholungen über Folge(Ausdruck, Variable, Start, Ende) oder Wiederhole(Anzahl, Skriptbefehl).",
+            "filter": "Listen filtert BehalteWenn(Bedingung, Variable, Liste).",
+            "extrempunkt": "Extrempunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "extrempunkte": "Extrempunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "extremstelle": "Extrempunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "extremstellen": "Extrempunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "hochpunkt": "Hoch- und Tiefpunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "normale": "Die Normale in einem Punkt P des Graphen ist Senkrechte(P, Tangente(P, f)).",
+            "tiefpunkt": "Hoch- und Tiefpunkte liefert Extremum(f), bei nicht ganzrationalen Funktionen Extremum(f, Start, Ende).",
+            "maximum": "Das Maximum von Zahlen oder Listen liefert Max(…), Hochpunkte einer Funktion Extremum(f).",
+            "minimum": "Das Minimum von Zahlen oder Listen liefert Min(…), Tiefpunkte einer Funktion Extremum(f).",
+            "wendepunkte": "Der Befehl heißt Wendepunkt(f).",
+            "wendestelle": "Wendepunkte liefert Wendepunkt(f).",
+            "wendestellen": "Wendepunkte liefert Wendepunkt(f).",
+            "schnittpunkte": "Der Befehl heißt Schnittpunkt(Objekt, Objekt); bei zwei Funktionen mit Grenzen: Schnittpunkt(f, g, Start, Ende).",
+            "zeichne": "Zum Zeichnen genügt die Definition, z. B. f(x)=x^2. Den Bereich begrenzt Funktion(f, Start, Ende).",
+            "plot": "Zum Zeichnen genügt die Definition, z. B. f(x)=x^2. Den Bereich begrenzt Funktion(f, Start, Ende).",
+            "graph": "Zum Zeichnen genügt die Definition, z. B. f(x)=x^2. Den Bereich begrenzt Funktion(f, Start, Ende).",
+            "beschrifte": "Beschriftung setzen mit SetzeBeschriftung(Objekt, \"Text\"), ein- und ausblenden mit ZeigeBeschriftung(Objekt, true).",
+            "beschriftung": "Beschriftung setzen mit SetzeBeschriftung(Objekt, \"Text\"), ein- und ausblenden mit ZeigeBeschriftung(Objekt, true).",
+            "setzedynamischefarbe": "Der Befehl heißt SetzeDynamischeFarben (mit n am Ende).",
+            "farbe": "Farbe setzen mit SetzeFarbe(Objekt, Rot, Grün, Blau) und Werten von 0 bis 1 oder mit SetzeFarbe(Objekt, \"Blau\").",
+            "färbe": "Farbe setzen mit SetzeFarbe(Objekt, Rot, Grün, Blau) und Werten von 0 bis 1 oder mit SetzeFarbe(Objekt, \"Blau\").",
+            "stammfunktion": "Eine Stammfunktion liefert Integral(f).",
+            "limes": "Grenzwerte berechnet Grenzwert(Funktion, Wert).",
+            "lot": "Das Lot ist Senkrechte(Punkt, Gerade); der Lotfußpunkt ist der Schnittpunkt mit der Geraden. Im Raum über Normalebene(Punkt, Gerade).",
+            "lotfußpunkt": "Lot mit Senkrechte(Punkt, Gerade) anlegen und mit der Geraden schneiden. Im Raum: Schnittpunkt(Normalebene(Punkt, Gerade), Gerade).",
+            "seitenhalbierende": "Eine Seitenhalbierende ist Strecke(C, Mittelpunkt(A, B)).",
+            "flächeninhalt": "Den Flächeninhalt liefert Fläche(Vieleck) bzw. Fläche(A, B, C).",
+            "starteanimation": "Der Befehl hat keinen deutschen Namen: StartAnimation(Schieberegler, true).",
+            "animiere": "Animation starten mit StartAnimation(Schieberegler, true); der Schieberegler muss vorher existieren.",
+            "betrag": "Den Betrag einer Zahl liefert abs(x), die Länge eines Vektors Länge(v).",
+            "wurzel": "Die Quadratwurzel ist sqrt(x).",
+            "punktauf": "Ein Punkt auf einem Objekt ist Punkt(Objekt).",
+            "vektorprodukt": "Das Vektorprodukt heißt Kreuzprodukt(u, v).",
+            "zeigeachsen": "Der Befehl heißt ZeigeAchsen(true) bzw. ZeigeAchsen(Ansicht, true).",
+            "print": "Texte entstehen mit Text(\"…\") oder name=\"…\".",
+            "ausgabe": "Texte entstehen mit Text(\"…\") oder name=\"…\"."
+        };
+
+        // Kurze Tipps zu Befehlen, die oft mit unpassenden Argumenten aufgerufen werden (Schlüssel: englischer Name).
+        const COMMAND_TIPS = {
+            "Intersect": "Zwei Funktionen brauchen Grenzen: Schnittpunkt(f, g, Start, Ende). Ohne Grenzen geht es nur bei Geraden, Kegelschnitten und ganzrationalen Funktionen.",
+            "Root": "Nicht ganzrationale Funktionen brauchen ein Intervall: Nullstelle(f, Start, Ende).",
+            "Extremum": "Nicht ganzrationale Funktionen brauchen ein Intervall: Extremum(f, Start, Ende).",
+            "Midpoint": "Mittelpunkt gilt für Strecke, Kegelschnitt oder zwei Punkte. Das Zentrum eines Vielecks ist Schwerpunkt(Vieleck).",
+            "Center": "Mittelpunkt gilt für Strecke, Kegelschnitt oder zwei Punkte. Das Zentrum eines Vielecks ist Schwerpunkt(Vieleck).",
+            "Slope": "Steigung gilt nur für Geraden. Die Steigung einer Funktion an der Stelle a ist f'(a).",
+            "Tangent": "Reihenfolge beachten: Tangente(Punkt, Funktion) oder Tangente(x-Wert, Funktion).",
+            "SetColor": "Farbwerte liegen zwischen 0 und 1, z. B. SetzeFarbe(f, 0.8, 0.2, 0.1); Farbnamen stehen in Anführungszeichen.",
+            "Slider": "Vollständige Form: Schieberegler(Min, Max, Schrittweite, Geschwindigkeit, Breite, IstWinkel, Horizontal, Animiert, Zufällig).",
+            "Circle": "Im Raum die Richtung als Vektor angeben: Kreis(M, 2, Vektor((0,0,1))).",
+            "If": "Ohne Sonst-Zweig: Wenn(Bedingung, Dann). Das Wort „undefiniert“ ist kein Wert.",
+            "Height": "Höhe(Körper) liefert die Höhe eines Körpers. Eine Dreieckshöhe ist Senkrechte(Eckpunkt, Gegenseite).",
+            "Curve": "Kurve hat genau eine Laufvariable. Flächen und Rotationskörper entstehen mit Oberfläche(…).",
+            "TurningPoint": "Wendepunkt rechnet die Algebra-Ansicht nur für ganzrationale Funktionen. Für andere Funktionen: in Classic ausführen (der Editor rechnet die Zeile dann im CAS) oder in der Suite den CAS-Rechner wählen.",
+            "Roots": "Nullstellen(f, Start, Ende) findet nur Nullstellen mit Vorzeichenwechsel im angegebenen Bereich.",
+            "Area": "Fläche gilt für Punkte, Vielecke und Kegelschnitte. Die Fläche unter einem Graphen ist Integral(f, Start, Ende)."
+        };
+
+        // Befehle, die ein gezeichnetes Objekt anlegen. Fehlt dabei ein Bezugsobjekt, ist das ein Fehler
+        // im Skript und keine Rechnung mit freien Parametern – solche Zeilen gehen nicht ins CAS.
+        const CONSTRUCTION_COMMANDS = ["line", "segment", "ray", "circle", "semicircle", "polygon", "rigidpolygon", "midpoint",
+            "center", "orthogonalline", "linebisector", "angularbisector", "angle", "arc", "circlearc", "circlesector",
+            "circumcirclearc", "circumcirclesector", "sector", "incircle", "ellipse", "hyperbola", "parabola", "conic",
+            "sphere", "cube", "tetrahedron", "octahedron", "dodecahedron", "icosahedron", "pyramid", "prism", "cone",
+            "cylinder", "net", "text", "slider", "button", "checkbox", "textfield", "translate", "rotate", "mirror",
+            "dilate", "locus", "vertex", "centroid", "barchart", "histogram", "boxplot", "surface", "curvecartesian",
+            "orthogonalplane", "planebisector", "polar", "diameter", "asymptote", "directrix", "focus", "point", "vector",
+            "pointin", "stretch", "shear", "top", "bottom", "ends"];
+
+        // Befehle, die im MMS-Prüfungsmodus der Rechner Suite (Abitur) zur Verfügung stehen – deutsche Namen.
+        const MMS_COMMANDS = ["Ableitung", "Anfügen", "Binomial", "BinomialKoeffizient", "Division", "Einfügen", "Einheitsmatrix",
+            "Element", "Entferne", "Ersetze", "Erstes", "Folge", "Grenzwert", "IndexVon", "Integral", "IntegralSymbolisch",
+            "Invertiere", "Kreuzprodukt", "Letztes", "LinkeSeite", "LinksseitigerGrenzwert", "Lösche", "Löse", "Lösungen",
+            "Mischen", "Mod", "Multipliziere", "NIntegral", "NLöse", "NLösungen", "Normal", "NteWurzel", "Numerisch", "Produkt",
+            "RechteSeite", "RechtsseitigerGrenzwert", "Reduzieren", "Säulendiagramm", "Schieberegler", "Skalarprodukt",
+            "Sortiere", "Stabdiagramm", "Stichprobe", "Stufendiagramm", "Summe", "Teilliste", "Text", "Transponiere",
+            "Umkehren", "Verbinde", "WähleObjekte", "ZufälligesElement"];
+
+        function isSpatialLine(translated) {
+            // Erkennt Zeilen, die im Raum arbeiten: Raumbefehle, Punkte mit drei Koordinaten, Perspektive mit T.
+            const masked = maskStrings(translated);
+            return /(^|[^A-Za-z])(Plane|Sphere|Pyramid|Prism|Cube|Cone|Cylinder|Tetrahedron|Octahedron|Dodecahedron|Icosahedron|Net|Surface|PerpendicularPlane|OrthogonalPlane|PlaneBisector|Volume|SetViewDirection|SetSpinSpeed)\s*[\[(]/.test(masked) ||
+                /=\s*\(\s*[^(),;]+,[^(),;]+,[^(),;]+\)\s*$/.test(masked) ||
+                /Vector\s*[\[(]\s*\(\s*[^(),]+,[^(),]+,[^(),]+\)/.test(masked) ||
+                /SetPerspective\s*[\[(]\s*"[^"]*T/.test(translated);
+        }
+
+        function maskStrings(line) {
+            // Blendet den Inhalt von Zeichenketten aus (gleiche Länge), damit Klammern, Kommas und Namen
+            // darin nicht mitgezählt werden.
+            let out = "", inString = false;
+            for (let i = 0; i < line.length; i++) {
+                const ch = line[i];
+                if (ch === '"' && !isEscaped(line, i)) { inString = !inString; out += '"'; }
+                else out += inString ? " " : ch;
+            }
+            return out;
+        }
+
+        function splitTopLevel(text) {
+            // Zerlegt eine Argumentliste an den Kommas der obersten Klammerebene.
+            let parts = [], depth = 0, current = "";
+            for (const ch of text) {
+                if ("([{".includes(ch)) depth++;
+                else if (")]}".includes(ch)) depth--;
+                if (ch === "," && depth === 0) { parts.push(current.trim()); current = ""; }
+                else current += ch;
+            }
+            if (current.trim() !== "" || parts.length > 0) parts.push(current.trim());
+            return parts;
+        }
+
+        function findCalls(line) {
+            // Alle Aufrufe Name(…) bzw. Name[…] einer Zeile mit ihren Argumenten.
+            const masked = maskStrings(line);
+            const calls = [];
+            const re = /([A-Za-zÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß]*)\s*([\[(])/g;
+            let m;
+            while ((m = re.exec(masked)) !== null) {
+                const open = m.index + m[0].length - 1;
+                let depth = 0, close = -1;
+                for (let k = open; k < masked.length; k++) {
+                    if ("([{".includes(masked[k])) depth++;
+                    else if (")]}".includes(masked[k])) { depth--; if (depth === 0) { close = k; break; } }
+                }
+                const inner = close === -1 ? masked.substring(open + 1) : masked.substring(open + 1, close);
+                calls.push({
+                    name: m[1], start: m.index, open: open, close: close, args: splitTopLevel(inner),
+                    afterDot: m.index > 0 && masked[m.index - 1] === "."
+                });
+            }
+            return calls;
+        }
+
+        function bracketProblem(line) {
+            const masked = maskStrings(line);
+            if ((masked.match(/"/g) || []).length % 2 === 1) {
+                return "Ein Anführungszeichen wird geöffnet, aber nicht geschlossen.";
+            }
+            const pairs = { ")": "(", "]": "[", "}": "{" };
+            const stack = [];
+            for (const ch of masked) {
+                if ("([{".includes(ch)) stack.push(ch);
+                else if (pairs[ch]) {
+                    if (stack.length === 0) return `Die Klammer „${ch}“ wird geschlossen, aber nie geöffnet.`;
+                    const open = stack.pop();
+                    if (open !== pairs[ch]) return `Die Klammern passen nicht zusammen: „${open}“ wird mit „${ch}“ geschlossen.`;
+                }
+            }
+            if (stack.length === 1) return `Eine Klammer „${stack[0]}“ wird geöffnet, aber nicht geschlossen.`;
+            if (stack.length > 1) return `${stack.length} Klammern werden geöffnet, aber nicht geschlossen.`;
+            return "";
+        }
+
+        function variantArgCount(variant) {
+            // "[ <Punkt>, <Radius> ]" -> { min: 2, max: 2 }; "..." steht für beliebig viele weitere Argumente.
+            const start = variant.search(/[\[(]/);
+            const end = Math.max(variant.lastIndexOf("]"), variant.lastIndexOf(")"));
+            if (start === -1 || end <= start) return null;
+            const inner = variant.substring(start + 1, end).trim();
+            if (inner === "") return { min: 0, max: 0 };
+            let parts = [], depth = 0, current = "";
+            for (const ch of inner) {
+                if (ch === "<" || ch === "(") depth++;
+                else if (ch === ">" || ch === ")") depth = Math.max(0, depth - 1);
+                if (ch === "," && depth === 0) { parts.push(current.trim()); current = ""; }
+                else current += ch;
+            }
+            parts.push(current.trim());
+            const named = parts.filter(p => !/^(\.\.\.|…)/.test(p));
+            if (named.length < parts.length) return { min: Math.max(1, named.length - 1), max: Infinity };
+            const optional = named.filter(p => /optional/i.test(p)).length;
+            return { min: named.length - optional, max: named.length };
+        }
+
+        function argCountProblem(call, info) {
+            // Passt die Zahl der Argumente zu keiner Syntaxvariante, wird das als Satz zurückgegeben.
+            const counts = allSyntax(info).map(variantArgCount).filter(Boolean);
+            if (counts.length === 0) return "";
+            const n = call.args.length;
+            if (counts.some(c => n >= c.min && n <= c.max)) return "";
+            const fixed = [...new Set(counts.filter(c => c.max !== Infinity).flatMap(c => {
+                const list = [];
+                for (let k = c.min; k <= c.max; k++) list.push(k);
+                return list;
+            }))].sort((a, b) => a - b);
+            const open = counts.filter(c => c.max === Infinity).map(c => c.min);
+            let wanted = fixed.length > 1
+                ? fixed.slice(0, -1).join(", ") + " oder " + fixed[fixed.length - 1]
+                : fixed.join("");
+            if (open.length > 0) wanted += (wanted ? " oder " : "") + "mindestens " + Math.min(...open);
+            const noun = wanted === "1" ? "Argument" : "Argumente";
+            return `${info.name} erwartet ${wanted} ${noun}, hier ${n === 1 ? "steht" : "stehen"} ${n}.`;
+        }
+
+        function syntaxListHtml(info, max) {
+            // Syntaxvarianten eines Befehls in runden Klammern, wie sie im Skript stehen.
+            const variants = allSyntax(info);
+            const shown = variants.slice(0, max || 8).map(v =>
+                "↳ " + escapeHtml(info.name + v.trim().replace(/^[A-Za-z]*[\[(]\s*/, "(").replace(/\s*[\])]$/, ")")));
+            if (variants.length > shown.length) shown.push(`… und ${variants.length - shown.length} weitere`);
+            return `<span class="syntax-list">` + shown.join("<br>") + `</span>`;
+        }
+
+        function isKnownCallName(name) {
+            return allCommandNames.has(name.toLowerCase()) || BUILTIN_FUNCTIONS.includes(name) ||
+                ggbApplet.exists(name) || !!casRowForLabel(name);
+        }
+
+        function undefinedNames(line, target) {
+            // Namen in der Zeile, die weder Objekt noch Konstante noch Laufvariable sind.
+            const masked = maskStrings(line).replace(/"[^"]*"/g, s => " ".repeat(s.length));
+            const calls = findCalls(line);
+            const skip = new Set();
+            let text = masked;
+            if (target) {
+                skip.add(target.name);
+                (target.args.match(/[A-Za-zÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß]*/g) || []).forEach(v => skip.add(v));
+                text = masked.substring(masked.indexOf("=") + 1);
+            }
+            const plainName = /^[A-Za-zÄÖÜäöüßα-ωΑ-Ω][A-Za-z0-9ÄÖÜäöüßα-ωΑ-Ω]*$/;
+            for (const call of calls) {
+                const info = commandInfo[call.name.toLowerCase()];
+                if (!info || !BINDING_COMMANDS.includes(info.english.toLowerCase())) continue;
+                call.args.forEach((arg, index) => {
+                    if (index === 0) return;
+                    const earlier = call.args.slice(0, index).join(",");
+                    const inner = arg.replace(/^\{|\}$/g, "");
+                    inner.split(",").map(v => v.trim()).filter(v => plainName.test(v)).forEach(v => {
+                        // Das zweite Argument ist die Lauf- oder Lösungsvariable; weiter hinten nur,
+                        // wenn der Name vorher im Ausdruck vorkommt (Oberfläche(…, t, 0, 6, s, 0, 2*pi)).
+                        const usedBefore = new RegExp("(^|[^A-Za-z0-9_])" + v + "([^A-Za-z0-9_]|$)").test(earlier);
+                        if (index === 1 || usedBefore) skip.add(v);
+                    });
+                });
+            }
+            const names = [];
+            const re = /[A-Za-zÄÖÜäöüßα-ωΑ-Ω][A-Za-z0-9ÄÖÜäöüßα-ωΑ-Ω]*(?:_\{[^}]*\}|_[A-Za-z0-9]+)?/g;
+            let m;
+            while ((m = re.exec(text)) !== null) {
+                const name = m[0];
+                const rest = text.substring(re.lastIndex);
+                if (/^\s*[\[(]/.test(rest)) continue;                       // Aufruf – wird getrennt geprüft
+                if (m.index > 0 && text[m.index - 1] === ".") continue;     // objekt.eigenschaft (JavaScript)
+                if (skip.has(name) || KNOWN_CONSTANTS.includes(name.toLowerCase())) continue;
+                if (ggbApplet.exists(name) || casRowForLabel(name)) continue;
+                if (!names.includes(name)) names.push(name);
+            }
+            return names;
+        }
+
+        function undefinedNameMessage(name, lineNo, ctx) {
+            const quoted = `„${escapeHtml(name)}“`;
+            if (/^(undefiniert|undefined)$/i.test(name)) {
+                return `Das Wort ${quoted} ist kein Wert. Für einen undefinierten Wert steht das Zeichen ? – bei Wenn genügt es, den Sonst-Zweig wegzulassen.`;
+            }
+            if (ctx.renamed[name]) {
+                const r = ctx.renamed[name];
+                return `${quoted} gibt es nicht: Zeile ${r.line} hat stattdessen ${escapeHtml(r.names.join(", "))} angelegt.`;
+            }
+            if (ctx.failedTargets[name]) {
+                return `${quoted} fehlt, weil Zeile ${ctx.failedTargets[name]} fehlgeschlagen ist. Zuerst den Fehler dort beheben.`;
+            }
+            if (ctx.definedAt[name] && ctx.definedAt[name] > lineNo) {
+                return `${quoted} wird erst in Zeile ${ctx.definedAt[name]} definiert. GeoGebra arbeitet von oben nach unten – die Definition muss vor dieser Zeile stehen.`;
+            }
+            return `${quoted} ist nicht definiert.`;
+        }
+
+        function casRouteBlocked(line, lineNo, ctx) {
+            // true, wenn fehlende Namen in der Zeile ein Skriptfehler sind (Reihenfolge, Folgefehler,
+            // Konstruktionsbefehl) und keine freien Parameter für das CAS.
+            const target = assignmentTarget(line);
+            const missing = undefinedNames(line, target);
+            if (missing.length === 0) return false;
+            if (missing.some(n => ctx.failedTargets[n] || ctx.renamed[n] ||
+                (ctx.definedAt[n] && ctx.definedAt[n] > lineNo))) return true;
+            // Freie Parameter sind einzelne Kleinbuchstaben, auch mit Index (a, k, t_{1}, λ). Längere Namen
+            // („undefiniert“, „radius“) und Großbuchstaben (Punkte) sind fehlende Objekte.
+            if (missing.some(n => !isParameterName(n))) return true;
+            const lhsEnd = target ? maskStrings(line).indexOf("=") : -1;
+            return findCalls(line).some(call => {
+                const info = commandInfo[call.name.toLowerCase()];
+                return call.start > lhsEnd && info && CONSTRUCTION_COMMANDS.includes(info.english.toLowerCase());
+            });
+        }
+
+        function isParameterName(name) {
+            return /^[a-zα-ω](\d|_\{[^}]*\}|_[A-Za-z0-9]+)?$/.test(name);
+        }
+
+        function missingNamesHtml(line, lineNo, ctx) {
+            // Zusatz zu einer CAS-Meldung: welche Namen in der Zeile gar nicht definiert sind.
+            const missing = undefinedNames(line, assignmentTarget(line));
+            if (missing.length === 0) return "";
+            return `<div class="syntax-suggestion">${missing.map(name => undefinedNameMessage(name, lineNo, ctx)).join("<br>")}</div>`;
+        }
+
+        function formProblem(line) {
+            // Zeilen, die schon der Form nach kein GeoGebra-Befehl sind. Rückgabe: Meldung oder "".
+            const box = html => `<div class="syntax-suggestion">${html}</div>`;
+            const masked = maskStrings(line);
+            if (/^\s*(var|let|const|function)\s/.test(line) || /\b(ggbApplet|console|document|window)\s*\./.test(masked)) {
+                return box("Das ist JavaScript. Der Editor führt nur GeoGebra-Befehle aus – einen Befehl pro Zeile, ohne <code>var</code>, <code>ggbApplet.…</code> oder Semikolon.");
+            }
+            if (/^\s*(import\s+\w|from\s+\S+\s+import\s|def\s+\w+\s*\(|class\s+\w+.*:\s*$|for\s+\w+\s+in\s|while\s.+:\s*$|(if|elif)\s.+:\s*$|else\s*:\s*$|return(\s|$))/.test(line)) {
+                return box("Das ist Python-Code. Der Editor führt nur GeoGebra-Befehle aus – einen Befehl pro Zeile, ohne <code>def</code>, <code>for</code>, <code>import</code> oder <code>print</code>. Wiederholungen schreibt GeoGebra mit Folge(Ausdruck, i, Start, Ende).");
+            }
+            const brackets = bracketProblem(line);
+            if (brackets) return box(escapeHtml(brackets));
+            const prose = !/[=()\[\]{}+*\/^]/.test(masked) && /\S\s+\S/.test(masked.trim());
+            const heading = /^[A-Za-zÄÖÜäöüß][^=()\[\]{}"]*:\s*$/.test(masked);
+            if (prose || heading) {
+                return box("Diese Zeile ist Fließtext und kein GeoGebra-Befehl. Erläuterungen als Kommentar mit // beginnen oder löschen.");
+            }
+            if (/^\s*[xyz]\s*=/.test(masked) && /[A-Za-zÄÖÜäöüß]{2,}\s*[\[(]/.test(masked)) {
+                return box("Die Namen x, y und z sind für Koordinaten und Gleichungen reserviert. Für das Ergebnis einen anderen Namen wählen.");
+            }
+            return "";
+        }
+
+        function unknownCallsHtml(line, lineNo, ctx, commandLikeOnly) {
+            // Meldungen zu Aufrufen Name(…), die GeoGebra nicht kennt. Mit commandLikeOnly nur die eindeutigen
+            // Fälle (befehlsartige Namen, Namen aus dem Skript) – kurze Namen wie k(x+1) können ein Produkt sein.
+            const box = html => `<div class="syntax-suggestion">${html}</div>`;
+            const masked = maskStrings(line);
+            const target = assignmentTarget(line);
+            const lhsEnd = target ? masked.indexOf("=") : -1;
+            const parts = [];
+            for (const call of findCalls(line)) {
+                if (call.start <= lhsEnd || call.afterDot || isKnownCallName(call.name)) continue;
+                const fromScript = !!(ctx.definedAt[call.name] || ctx.failedTargets[call.name] || ctx.renamed[call.name]);
+                const short = /^[a-zäöüß]/.test(call.name) && call.name.length <= 3;
+                if (fromScript || short) {
+                    if (commandLikeOnly && !fromScript) continue;
+                    parts.push(box(undefinedNameMessage(call.name, lineNo, ctx).replace("ist nicht definiert.", "ist als Funktion nicht definiert.")));
+                    continue;
+                }
+                if (commandLikeOnly && call.name.length < 3) continue;
+                const quoted = `„${escapeHtml(call.name)}“`;
+                let html = `<strong>${quoted} ist kein GeoGebra-Befehl.</strong>`;
+                const hint = KNOWN_MISTAKES[call.name.toLowerCase()];
+                if (hint) html += " " + escapeHtml(hint);
+                const similar = findBestMatches(call.name).filter(s => !hint || s.dist < 3).slice(0, hint ? 1 : 2);
+                if (similar.length > 0) {
+                    html += `<br>${hint ? "Ähnlicher Name" : "Meintest du vielleicht"}:`;
+                    similar.forEach(s => {
+                        html += `<br><b>${escapeHtml(s.cmd)}</b><br>` + syntaxListHtml(commandInfo[s.cmd.toLowerCase()], 5);
+                    });
+                } else if (!hint) {
+                    html += " Vermutlich hat ein Chatbot ihn erfunden; in der Befehlsreferenz nach dem passenden Befehl suchen.";
+                }
+                parts.push(box(html));
+            }
+            return parts.join("");
+        }
+
+        function precheckLine(line, lineNo, ctx) {
+            // Prüfung, bevor GeoGebra die Zeile sieht. Nötig, weil das CAS (in Classic wie im CAS-Rechner der
+            // Suite) JavaScript, Fließtext und erfundene Befehle nicht ablehnt, sondern als Rechenausdruck schluckt.
+            return formProblem(line) || unknownCallsHtml(line, lineNo, ctx, true);
+        }
+
+        function isFollowUpError(line, lineNo, ctx) {
+            // Folgefehler: Der Zeile fehlt nur, was eine frühere Zeile wegen ihres eigenen Fehlers nicht angelegt hat.
+            if (formProblem(line) || unknownCallsHtml(line, lineNo, ctx, false)) return false;
+            const missing = undefinedNames(line, assignmentTarget(line));
+            return missing.length > 0 && missing.every(name => ctx.failedTargets[name] && ctx.failedTargets[name] < lineNo);
+        }
+
+        function describeFailure(line, lineNo, ctx) {
+            // Sucht den wahrscheinlichsten Grund, warum GeoGebra die Zeile abgelehnt hat.
+            const box = html => `<div class="syntax-suggestion">${html}</div>`;
+            const masked = maskStrings(line);
+            const target = assignmentTarget(line);
+
+            // 1. Formfehler
+            const form = formProblem(line);
+            if (form) return form;
+            if (/;\s*$/.test(masked)) {
+                return box("Das Semikolon am Zeilenende entfernen – GeoGebra-Befehle enden ohne Satzzeichen.");
+            }
+            if (/[“”„‟«»]/.test(line)) {
+                return box("Typografische Anführungszeichen („ “ ”) durch gerade Anführungszeichen \" ersetzen.");
+            }
+
+            // 2. Unbekannte Befehle und Funktionen
+            const unknown = unknownCallsHtml(line, lineNo, ctx, false);
+            if (unknown) return unknown;
+            const lhsEnd = target ? masked.indexOf("=") : -1;
+            const calls = findCalls(line).filter(c => c.start > lhsEnd);
+
+            // 3. Fehlende Objekte
+            const missing = undefinedNames(line, target);
+            if (missing.length > 0) {
+                let html = missing.map(name => undefinedNameMessage(name, lineNo, ctx)).join("<br>");
+                const plainParameters = !casRouteBlocked(line, lineNo, ctx);
+                if (plainParameters && currentGeoGebraApp === "suite" && currentSuiteApp() !== "cas") {
+                    html += "<br>Sind das freie Parameter? Damit rechnet in der Suite nur der CAS-Rechner; in Classic leitet der Editor solche Zeilen selbst ins CAS um. " +
+                        `<a class="action-link" onclick="runIn('cas')">Im CAS-Rechner ausführen</a> · <a class="action-link" onclick="runIn('classic')">In Classic ausführen</a>`;
+                }
+                return box(html);
+            }
+
+            if (/^\s*(Wenn|If)\s*[\[(]/.test(masked) && /[,(\[]\s*(Setze[A-ZÄÖÜ]|Set[A-Z]|Zeige[A-Z]|Show[A-Z]|Lösche\s*[\[(]|Delete\s*[\[(]|Starte|Start[A-Z])/.test(masked)) {
+                return box("<strong>Wenn liefert nur Werte und führt in einer Skriptzeile keine Befehle wie SetzeFarbe aus.</strong> " +
+                    "Bedingte Farbe: SetzeDynamischeFarben(Objekt, Rot, Grün, Blau) mit Wenn(…) in den Farbwerten. " +
+                    "Bedingte Sichtbarkeit: SetzeBedingungUmObjektAnzuzeigen(Objekt, Bedingung).");
+            }
+            if (/[A-Za-zÄÖÜäöüß]\s*[\[(][^()\[\]]*;/.test(masked)) {
+                return box("<strong>Argumente werden mit Komma getrennt, nicht mit Semikolon</strong>, zum Beispiel Kreis(A, r). Das Semikolon steht in GeoGebra für Polarkoordinaten (Radius; Winkel).");
+            }
+
+            // 4. Bekannter Befehl mit unpassenden Argumenten
+            const known = calls.map(call => ({ call: call, info: commandInfo[call.name.toLowerCase()] })).filter(k => k.info);
+            for (const k of known) {
+                const count = argCountProblem(k.call, k.info);
+                if (count) {
+                    return box(`<strong>${escapeHtml(count)}</strong><br>` + syntaxListHtml(k.info, 8));
+                }
+            }
+            if (known.length > 0) {
+                const k = known[0];
+                const tip = COMMAND_TIPS[k.info.english];
+                return box(`<strong>Die Argumente passen zu keiner Variante von ${escapeHtml(k.info.name)}.</strong>` +
+                    (tip ? " " + escapeHtml(tip) : "") + "<br>" + syntaxListHtml(k.info, 8));
+            }
+
+            // 5. Kein Befehl in der Zeile
+            if (/\d,\d/.test(masked.replace(/[(\[{][^()\[\]{}]*[)\]}]/g, ""))) {
+                return box("Dezimalzahlen mit Punkt schreiben: 2.5 statt 2,5. Das Komma trennt in GeoGebra Argumente und Koordinaten.");
+            }
+            return box("GeoGebra kann diese Zeile nicht auswerten. Schreibweise prüfen: Dezimalpunkt, * als Malzeichen, ein Befehl pro Zeile.");
+        }
+
+        function commandTip(line) {
+            // Tipp zum ersten Befehl der Zeile, für den es einen gibt.
+            for (const call of findCalls(line)) {
+                const info = commandInfo[call.name.toLowerCase()];
+                if (!info || !COMMAND_TIPS[info.english]) continue;
+                // Der Tipp zu Schnittpunkt betrifft nur Funktionen, nicht Geraden, Kreise oder Ebenen.
+                if (info.english === "Intersect" && !call.args.some(isFunctionObject)) continue;
+                return COMMAND_TIPS[info.english];
+            }
+            return "";
+        }
+
+        function isFunctionObject(name) {
+            try { return ggbApplet.exists(name) && ggbApplet.getObjectType(name) === "function"; } catch (e) { return false; }
+        }
+
+        function noResultHtml(line) {
+            const tip = commandTip(line);
+            return `<div class="syntax-suggestion"><strong>GeoGebra hat die Zeile angenommen, aber kein Objekt angelegt.</strong> ` +
+                escapeHtml(tip || "Vermutlich passt ein Argument nicht zum Befehl.") + `</div>`;
+        }
+
+        function isUndefinedResult(name) {
+            let value = "";
+            try { value = ggbApplet.getValueString(name); } catch (e) { }
+            return !ggbApplet.isDefined(name) || /(^|[=:]\s*)\?\s*$/.test(value);
+        }
+
+        function unevaluatedHtml(line, createdNames) {
+            // CAS-Rechner der Suite: Steht der Befehlsname unverändert im Ergebnis, wurde nicht gerechnet.
+            const values = createdNames.map(n => { try { return ggbApplet.getValueString(n); } catch (e) { return ""; } });
+            for (const call of findCalls(line)) {
+                const info = commandInfo[call.name.toLowerCase()];
+                if (!info || BUILTIN_FUNCTIONS.includes(call.name)) continue;
+                const echoed = [info.name, info.english].some(n =>
+                    values.some(v => new RegExp("(^|[^A-Za-zÄÖÜäöüß])" + n + "\\s*[\\[(]").test(v)));
+                if (!echoed) continue;
+                const tip = COMMAND_TIPS[info.english];
+                const variants = info.syntaxCAS.length > 0
+                    ? "<br>Im CAS gilt:<br>" + syntaxListHtml({ name: info.name, syntax: info.syntaxCAS, syntax3D: [], syntaxCAS: [] }, 6)
+                    : "<br>Für das CAS ist keine Variante dieses Befehls dokumentiert – er zeichnet oder konstruiert und gehört in den Grafikrechner oder nach Classic.";
+                return `<div class="syntax-suggestion"><strong>Der CAS-Rechner hat ${escapeHtml(info.name)} nicht ausgewertet</strong> und nur den Befehl zurückgegeben. ` +
+                    (info.syntaxCAS.length > 0 ? `Die Argumente passen nicht.` : `Er rechnet symbolisch und zeichnet diesen Befehl so nicht.`) +
+                    (info.english === "BarChart" ? " Im CAS-Rechner zeichnet Säulendiagramm nur aus einer vorher benannten Liste: zuerst L=Folge(Ausdruck, k, 0, n), dann Säulendiagramm(Start, Ende, L)." : "") +
+                    (tip ? " " + escapeHtml(tip) : "") + variants + `</div>`;
+            }
+            return "";
+        }
+
+        function allSyntax(info) {
+            // Alle Syntaxvarianten eines Befehls ohne Dubletten (Standard, 3D, CAS).
+            return [...new Set([...info.syntax, ...info.syntax3D, ...info.syntaxCAS])];
         }
 
         function getAllArguments(cmdString) {
@@ -390,6 +1430,19 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
             return args;
         }
 
+        function scaleColorValues(translatedLine) {
+            // SetColor(Objekt, 255, 128, 0): GeoGebra erwartet Werte von 0 bis 1 und macht aus allem darüber 1 –
+            // aus Orange würde Gelb. Rückgabe: umgerechnete Zeile oder null.
+            const m = translatedLine.match(/^(\s*Set(?:Background)?Color\s*[\[(])([\s\S]*)([\])]\s*)$/);
+            if (!m) return null;
+            const args = splitTopLevel(m[2]);
+            const tail = args.slice(-3);
+            if (args.length < 3 || !tail.every(a => /^\d+(\.\d+)?$/.test(a)) ||
+                !tail.some(a => parseFloat(a) > 1) || tail.some(a => parseFloat(a) > 255)) return null;
+            const scaled = tail.map(a => String(Math.round(parseFloat(a) / 255 * 1000) / 1000));
+            return m[1] + args.slice(0, -3).concat(scaled).join(", ") + m[3];
+        }
+
         async function waitForCas() {
             // Wartet höchstens 10 s, bis das CAS rechnet.
             for (let ms = 0; ms < 10000; ms += 250) {
@@ -400,20 +1453,44 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
         }
 
         async function executeScript() {
-            var script = editor.getValue();
-            if (typeof ggbApplet !== "undefined" && ggbApplet &&
-                (currentGeoGebraApp === "classic" || /^\s*\$\d+\s*:/m.test(script))) {
-                await waitForCas();
-            }
-            var casInfos = [];
-            var errorLog = document.getElementById("error-log");
-            errorLog.style.display = "none";
-            errorLog.innerHTML = "";
-
+            if (scriptRunning) return;
             if (typeof ggbApplet === "undefined" || !ggbApplet) {
-                alert("GeoGebra lädt noch. Bitte einen Moment Geduld.");
+                setStatus("", "GeoGebra lädt noch – bitte einen Moment warten und dann erneut ausführen.");
                 return;
             }
+            scriptRunning = true;
+            clearMessages();
+            setStatus("", "Skript wird ausgeführt …");
+            try {
+                await runScript();
+            } catch (error) {
+                setStatus("fail", "Unerwarteter Fehler im Editor: " + escapeHtml(String(error)));
+            } finally {
+                scriptRunning = false;
+            }
+        }
+
+        async function runScript() {
+            var script = editor.getValue();
+            if (document.getElementById("clear-first").checked) {
+                ggbApplet.newConstruction();
+                // Frischer Start auch bei den Ansichten: Hat ein früherer Lauf CAS oder 3D geöffnet und legt das
+                // neue Skript selbst keine Perspektive fest, gelten wieder Algebra und Grafik.
+                if (currentGeoGebraApp === "classic" && !/Setze?Perspe[ck]tiv/.test(script)) {
+                    try {
+                        if (/<view id="(8|512)"[^>]*visible="true"/.test(ggbApplet.getPerspectiveXML())) ggbApplet.setPerspective("AG");
+                    } catch (e) { }
+                }
+            }
+            if (currentGeoGebraApp === "classic" || /^\s*\$\d+\s*:/m.test(script)) {
+                await waitForCas();
+            }
+            syncSuiteSelect();
+            const suiteApp = currentSuiteApp();
+            var casInfos = [];
+            var errorLog = document.getElementById("error-log");
+            errorLog.innerHTML = "";
+            var executedLines = 0;
 
             const scriptingCmds = [
                 "CenterView", "Delete", "Execute", "GetTime", "Pan", "ParseToFunction", "ParseToNumber",
@@ -426,36 +1503,94 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 "StopLogging", "UpdateConstruction", "ZoomIn", "ZoomOut", "Repeat"
             ];
 
-            const ignorableConstants = [
-                "true", "false", "pi", "e", "i", "x", "y", "z",
-                "rot", "red", "grün", "green", "blau", "blue", "gelb", "yellow",
-                "orange", "lila", "purple", "purpur", "cyan", "magenta",
-                "schwarz", "black", "weiß", "weiss", "white", "grau", "gray",
-                "grey", "braun", "brown", "pink", "rosa"
-            ];
-
             var lines = script.split('\n');
             // Namen, die schon vor dem Skript existierten (z. B. beim zweiten Ausführen).
             const namesAtStart = new Set(ggbApplet.getAllObjectNames());
-            var errorsHtml = "";
+            var problems = [];
+            var notes = [];
+            // Kontext für Fehlermeldungen: wo ein Name definiert wird, welche Zeilen scheiterten,
+            // welche Namen GeoGebra anders vergeben hat.
+            const ctx = { definedAt: {}, failedTargets: {}, renamed: {} };
+            const explicitNames = new Set();
+            const autoCreatedAt = {};
+            caseFixes = [];
+            // Eingefügte Skripte bereinigen; die Zeilennummern bleiben dabei gleich.
+            const cleanedBy = {};
+            lines = lines.map((raw, index) => {
+                const cleaned = cleanLine(raw);
+                cleaned.changes.forEach(change => (cleanedBy[change] = cleanedBy[change] || []).push(index + 1));
+                return cleaned.text;
+            });
+            for (const change in cleanedBy) {
+                const where = cleanedBy[change];
+                notes.push(`Automatisch bereinigt (${where.length === 1 ? "Zeile" : "Zeilen"} ${where.join(", ")}): ${change}.`);
+            }
+            const greek = greekNames(lines);
+            lines = greek.lines;
+            if (greek.note) notes.push(greek.note);
+            cleanedScript = (Object.keys(cleanedBy).length > 0 || greek.note) ? lines.join("\n") : "";
+            lines.forEach((raw, index) => {
+                const t = assignmentTarget(stripComments(raw));
+                if (t && !ctx.definedAt[t.name]) ctx.definedAt[t.name] = index + 1;
+            });
+            scriptDefinedNames = new Set(Object.keys(ctx.definedAt));
+            const outsideMms = {};
+            const translatedAll = lines.map(raw => translateLineToEnglish(stripComments(raw)));
+            if (translatedAll.some(isSpatialLine)) {
+                // Raumgeometrie braucht die 3D-Ansicht, sonst bleiben die Objekte unsichtbar.
+                if (currentGeoGebraApp === "classic") {
+                    if (!translatedAll.some(t => /SetPerspective\s*[\[(]/.test(t)) && ensureView("512", "T")) {
+                        notes.push("Die 3D-Ansicht wurde geöffnet, weil das Skript im Raum arbeitet. Im Skript erledigt das SetzePerspektive(\"AGT\") in der ersten Zeile.");
+                    }
+                } else if (suiteApp === "graphing" || suiteApp === "geometry") {
+                    notes.push("Das Skript arbeitet im Raum; in diesem Rechner der Suite sind 3D-Objekte nicht zu sehen. " +
+                        `<a class="action-link" onclick="runIn('3d')">Im 3D-Rechner ausführen</a> · <a class="action-link" onclick="runIn('classic')">In Classic ausführen</a>`);
+                }
+            }
 
             ggbApplet.setRepaintingActive(false);
             try {
                 for (var i = 0; i < lines.length; i++) {
                     var line = stripComments(lines[i]);
                     if (line.length === 0) continue;
+                    executedLines++;
 
                     var translatedLine = translateLineToEnglish(line);
+                    const scaledColor = scaleColorValues(translatedLine);
+                    if (scaledColor) {
+                        translatedLine = scaledColor;
+                        notes.push(`Automatisch angepasst (Zeile ${i + 1}): Farbwerte von 0–255 auf GeoGebras Bereich 0–1 umgerechnet. Im Skript besser gleich Werte von 0 bis 1 schreiben.`);
+                    }
                     let cmdMatch = translatedLine.match(/(?:=\s*)?([A-Za-z]+)\s*[[(]/);
                     let engCmd = cmdMatch ? cmdMatch[1] : null;
                     let isScriptingCmd = engCmd && scriptingCmds.includes(engCmd);
+                    if (engCmd === "SetPerspective" && currentGeoGebraApp === "suite") {
+                        // In der Suite bestimmt der gewählte Rechner die Ansicht. Gemeldet wird das nur, wenn das
+                        // Skript Ansichten verlangt, die dieser Rechner nicht hat.
+                        const persp = (translatedLine.match(/SetPerspective\s*[\[(]\s*"([^"]*)"/) || [])[1] || "";
+                        const missingViews = [];
+                        if (persp.includes("T") && !["3d", "graphing", "geometry"].includes(suiteApp)) missingViews.push("3D-Grafik");
+                        if (persp.includes("C") && suiteApp !== "cas") missingViews.push("CAS");
+                        if (persp.includes("S")) missingViews.push("Tabelle");
+                        if (missingViews.length > 0) {
+                            notes.push(`Zeile ${i + 1}: SetzePerspektive verlangt Ansichten, die dieser Rechner der Suite nicht hat (${missingViews.join(", ")}). ` +
+                                `<a class="action-link" onclick="runIn('classic')">In Classic ausführen</a>`);
+                        }
+                    }
+                    if (suiteApp === "cas") {
+                        findCalls(line).forEach(call => {
+                            const info = commandInfo[call.name.toLowerCase()];
+                            if (info && !BUILTIN_FUNCTIONS.includes(call.name) && !ggbApplet.exists(call.name) &&
+                                !MMS_COMMANDS.includes(info.name) && !outsideMms[info.name]) outsideMms[info.name] = i + 1;
+                        });
+                    }
 
                     let args = isScriptingCmd ? getAllArguments(translatedLine) : [];
                     let variablesToCheck = [];
 
                     for (let arg of args) {
-                        let isWord = /^[A-Za-zÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß_]*$/.test(arg);
-                        let isKnownConstant = ignorableConstants.includes(arg.toLowerCase());
+                        let isWord = /^[A-Za-zÄÖÜäöüßα-ωΑ-Ω][A-Za-z0-9ÄÖÜäöüßα-ωΑ-Ω_{}]*$/.test(arg);
+                        let isKnownConstant = KNOWN_CONSTANTS.includes(arg.toLowerCase());
 
                         if (isWord && !isKnownConstant) {
                             variablesToCheck.push({
@@ -473,17 +1608,34 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
 
                     currentCommandFailed = false;
                     const lineTarget = assignmentTarget(translatedLine);
+                    if (!/^\s*\$\d+\s*:/.test(translatedLine)) {
+                        const blocked = precheckLine(line, i + 1, ctx);
+                        if (blocked) {
+                            if (lineTarget && !ctx.failedTargets[lineTarget.name]) ctx.failedTargets[lineTarget.name] = i + 1;
+                            problems.push({ line: i + 1, code: lines[i].trim(), html: blocked });
+                            continue;
+                        }
+                    }
                     const targetExistedBefore = !!(lineTarget && ggbApplet.exists(lineTarget.name));
                     // GeoGebra löscht beim Versuch, ein abhängiges Objekt neu zu definieren, unter Umständen das
                     // Objekt, zu dem es gehört (G=(3,3,3) nach Würfel(A,B,C) löscht den Würfel). Solche Zeilen
                     // werden deshalb gar nicht erst ausgeführt, wenn der Name erst in diesem Skript entstanden ist.
-                    if (targetExistedBefore && !namesAtStart.has(lineTarget.name) &&
+                    let movedAside = "";
+                    if (targetExistedBefore && !namesAtStart.has(lineTarget.name) && !explicitNames.has(lineTarget.name) &&
                         !ggbApplet.isIndependent(lineTarget.name) && !casRowForLabel(lineTarget.name)) {
-                        errorsHtml += `<strong>Fehler in Zeile ${i + 1}:</strong> <code>${escapeHtml(lines[i].trim())}</code><br>`;
-                        errorsHtml += `<div class="syntax-suggestion">${escapeHtml(nameClashMessage(lineTarget.name))}</div>`;
-                        errorsHtml += "<hr style='border: 0; border-bottom: 1px solid #f5c2c7; margin: 15px 0;'>";
-                        continue;
+                        // Den Namen hat ein Befehl weiter oben automatisch vergeben (Seite eines Vielecks, Ecke eines
+                        // Würfels). Das automatisch angelegte Objekt bekommt einen neuen Namen, damit das Skript den
+                        // Namen selbst vergeben kann; an der Konstruktion ändert sich dadurch nichts.
+                        movedAside = moveAside(lineTarget.name);
+                        if (!movedAside) {
+                            problems.push({
+                                line: i + 1, code: lines[i].trim(),
+                                html: `<div class="syntax-suggestion">${escapeHtml(nameClashMessage(lineTarget.name))}</div>`
+                            });
+                            continue;
+                        }
                     }
+                    const namesBeforeLine = !isScriptingCmd ? new Set(ggbApplet.getAllObjectNames()) : null;
                     var objectsBefore = ggbApplet.getObjectNumber();
                     var success = ggbApplet.evalCommand(translatedLine);
                     var objectsCreated = ggbApplet.getObjectNumber() > objectsBefore;
@@ -497,6 +1649,7 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                         success = casCheck.ok;
                         casMessage = casCheck.message;
                         currentCommandFailed = !casCheck.ok;
+                        if (casCheck.ok) casInfos.push(`Zeile ${i + 1} → CAS-Zelle $${casMatch[1]}, im Skript so vorgegeben`);
                     }
 
                     let missingObjectError = false;
@@ -519,11 +1672,13 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                             (target && !ggbApplet.exists(target.name) && !objectsCreated);
                         // Namenskonflikt: Der Name wurde weiter oben im Skript schon vergeben, oft automatisch
                         // (Ecken eines Würfels, Seiten eines Vielecks). Nicht ins CAS umleiten und nichts löschen.
-                        const nameClash = missed && target && targetExistedBefore && !namesAtStart.has(target.name);
+                        const nameClash = missed && target && targetExistedBefore && !movedAside &&
+                            !explicitNames.has(target.name) && !namesAtStart.has(target.name);
                         if (nameClash) {
                             casMessage = nameClashMessage(target.name);
                             currentCommandFailed = true;
-                        } else if (missed && !unknownName(target ? target.rhs : translatedLine)) {
+                        } else if (missed && !unknownName(target ? target.rhs : translatedLine) &&
+                            !casRouteBlocked(line, i + 1, ctx)) {
                             const routed = routeToCas(translatedLine, target, casInfos);
                             if (routed.ok) {
                                 success = true;
@@ -541,48 +1696,126 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                         }
                     }
 
+                    // Was nach der Zeile wirklich da ist: Manche Zeilen nimmt GeoGebra an, ohne ein Objekt
+                    // anzulegen (Wendepunkt einer e-Funktion in der Algebra-Ansicht). Der CAS-Rechner der Suite
+                    // gibt Befehle, die er nicht auswerten kann, unverändert zurück statt einen Fehler zu melden.
+                    let failHtml = "";
+                    const createdNames = namesBeforeLine ? ggbApplet.getAllObjectNames().filter(n => !namesBeforeLine.has(n)) : [];
+                    if (namesBeforeLine && !casMatch && success && !currentCommandFailed) {
+                        if (lineTarget && createdNames.length === 0 && !ggbApplet.exists(lineTarget.name) && !casRowForLabel(lineTarget.name)) {
+                            failHtml = noResultHtml(line);
+                        } else if (suiteApp === "cas") {
+                            failHtml = unevaluatedHtml(line, createdNames);
+                            if (failHtml) createdNames.forEach(n => { try { ggbApplet.deleteObject(n); } catch (e) { } });
+                        }
+                        if (failHtml) currentCommandFailed = true;
+                    }
+                    // Merken, welche Namen das Skript selbst vergeben hat und welche GeoGebra nebenbei angelegt hat.
+                    createdNames.forEach(n => { if (!lineTarget || n !== lineTarget.name) autoCreatedAt[n] = i + 1; });
+                    if (lineTarget && success && !currentCommandFailed) explicitNames.add(lineTarget.name);
+
                     if (currentCommandFailed || missingObjectError || (!success && !isScriptingCmd)) {
-                        errorsHtml += `<strong>Fehler in Zeile ${i + 1}:</strong> <code>${escapeHtml(lines[i].trim())}</code><br>`;
-                        if (casMessage) {
-                            errorsHtml += `<div class="syntax-suggestion">${escapeHtml(casMessage)}</div>`;
-                            errorsHtml += "<hr style='border: 0; border-bottom: 1px solid #f5c2c7; margin: 15px 0;'>";
-                            continue;
+                        if (lineTarget && !ctx.failedTargets[lineTarget.name]) ctx.failedTargets[lineTarget.name] = i + 1;
+                        if (movedAside && !ggbApplet.exists(lineTarget.name)) {
+                            try { ggbApplet.renameObject(movedAside, lineTarget.name); } catch (e) { }
                         }
-
-                        let originalCmdMatch = extractCommandName(line);
-                        if (originalCmdMatch && germanCommands.length > 0) {
-                            let suggestions = findBestMatches(originalCmdMatch);
-
-                            if (suggestions.length > 0) {
-                                errorsHtml += `<div class="syntax-suggestion"><strong>Meintest du vielleicht:</strong><br>`;
-                                suggestions.forEach(s => {
-                                    if (commandDict[s.cmd.toLowerCase()]) {
-                                        let syntaxInfo = commandDict[s.cmd.toLowerCase()].syntax;
-                                        errorsHtml += `<br><b>${escapeHtml(s.cmd)}</b><br>`;
-                                        syntaxInfo.forEach(vari => {
-                                            errorsHtml += `↳ ${escapeHtml(s.cmd)}${escapeHtml(vari)}<br>`;
-                                        });
-                                    }
-                                });
-                                errorsHtml += `</div>`;
-                            } else {
-                                errorsHtml += `<div class="syntax-suggestion">Objekt existiert nicht, Kontextfehler oder unbekannter Befehl im aktuellen Modus.</div>`;
+                        problems.push({
+                            line: i + 1, code: lines[i].trim(),
+                            html: failHtml ? failHtml : casMessage
+                                ? (missingNamesHtml(line, i + 1, ctx)
+                                    ? missingNamesHtml(line, i + 1, ctx).replace(/<\/div>$/, "<br>Auch als freie Parameter gelesen, liefert das CAS kein Ergebnis.</div>")
+                                    : `<div class="syntax-suggestion">${escapeHtml(casMessage)}</div>`)
+                                : describeFailure(line, i + 1, ctx),
+                            followUp: !failHtml && !casMessage && isFollowUpError(line, i + 1, ctx)
+                        });
+                    } else if (namesBeforeLine && !casMatch) {
+                        // Erfolgreiche Zeile: prüfen, ob das Objekt wirklich unter dem gewünschten Namen entstanden ist.
+                        const name = lineTarget ? lineTarget.name : "";
+                        if (movedAside) {
+                            const where = autoCreatedAt[name] ? ` in Zeile ${autoCreatedAt[name]}` : "";
+                            notes.push(`Zeile ${i + 1}: Den Namen „${escapeHtml(name)}“ hatte GeoGebra${where} schon automatisch vergeben. ` +
+                                `Das automatisch angelegte Objekt heißt jetzt „${escapeHtml(movedAside)}“; „${escapeHtml(name)}“ ist das Objekt aus dieser Zeile.`);
+                        }
+                        let toCheck = createdNames;
+                        if (name && !ggbApplet.exists(name) && !casRowForLabel(name)) {
+                            if (createdNames.length > 0) {
+                                ctx.renamed[name] = { line: i + 1, names: createdNames };
+                                notes.push(createdNames.length === 1
+                                    ? `Zeile ${i + 1}: GeoGebra hat das Objekt nicht „${escapeHtml(name)}“, sondern „${escapeHtml(createdNames[0])}“ genannt – der Name ist reserviert oder schon vergeben. Im Skript einen anderen Namen wählen.`
+                                    : `Zeile ${i + 1}: Mehrere Ergebnisse, angelegt als ${escapeHtml(createdNames.join(", "))}. Ein Objekt „${escapeHtml(name)}“ gibt es deshalb nicht.`);
                             }
-                        } else {
-                            errorsHtml += `<div class="syntax-suggestion">Mathematischer Fehler oder unbekanntes Objekt.</div>`;
+                        } else if (name && ggbApplet.exists(name)) {
+                            toCheck = [name];
                         }
-                        errorsHtml += "<hr style='border: 0; border-bottom: 1px solid #f5c2c7; margin: 15px 0;'>";
+                        const undefinedOnes = toCheck.filter(isUndefinedResult);
+                        if (undefinedOnes.length > 0) {
+                            const tip = commandTip(line);
+                            notes.push(`Zeile ${i + 1}: „${escapeHtml(undefinedOnes.join("“, „"))}“ ist angelegt, aber undefiniert (?) – zum Beispiel, weil es im angegebenen Bereich kein Ergebnis gibt oder ein Bezugsobjekt nicht passt.` +
+                                (tip ? " " + escapeHtml(tip) : ""));
+                        }
                     }
                 }
             } finally {
                 ggbApplet.setRepaintingActive(true);
             }
 
-            if (errorsHtml !== "") {
-                errorLog.innerHTML = errorsHtml;
+            if (problems.length > 0) {
+                // Folgefehler stehen knapp in einer Zeile: Sie verschwinden von selbst, wenn die Ursache behoben ist.
+                errorLog.innerHTML = problems.map(p => p.followUp
+                    ? `<div class="follow-up"><span class="line-link" title="Zur Zeile springen" onclick="jumpToLine(${p.line})">Folgefehler in Zeile ${p.line}:</span> <code>${escapeHtml(p.code)}</code> – ${p.html.replace(/<\/?div[^>]*>/g, "").replace(/ Zuerst den Fehler dort beheben\./g, "")}</div>`
+                    : `<strong class="line-link" title="Zur Zeile springen" onclick="jumpToLine(${p.line})">Fehler in Zeile ${p.line}:</strong> <code>${escapeHtml(p.code)}</code><br>` + p.html +
+                    "<hr style='border: 0; border-bottom: 1px solid #f5c2c7; margin: 15px 0;'>").join("");
                 errorLog.style.display = "block";
             }
+            if (Object.keys(outsideMms).length > 0) {
+                notes.push("Für den MMS-Prüfungsmodus (Abitur): Dort stehen diese Befehle nicht zur Verfügung – " +
+                    Object.keys(outsideMms).map(name => `${escapeHtml(name)} (Zeile ${outsideMms[name]})`).join(", ") + ".");
+            }
+            if (caseFixes.length > 0) {
+                notes.push("Automatisch angepasst: Groß-/Kleinschreibung von Befehlen korrigiert (" + caseFixes.map(escapeHtml).join(", ") + ").");
+            }
             showCasInfo(casInfos);
+            showNotes(notes);
+            markErrorLines(problems);
+
+            const objectCount = ggbApplet.getObjectNumber();
+            const objectText = objectCount === 1 ? "1 Objekt" : objectCount + " Objekte";
+            if (executedLines === 0) {
+                setStatus("", "Das Skript enthält keine ausführbare Zeile.");
+            } else if (problems.length === 0) {
+                const below = notes.length + (casInfos.length > 0 ? 1 : 0);
+                setStatus("ok", `✓ ${executedLines === 1 ? "1 Zeile" : executedLines + " Zeilen"} ausgeführt, keine Fehler – ${objectText} in der Konstruktion.` +
+                    (below > 0 ? ` <a class="action-link" onclick="scrollToMessages()">${below === 1 ? "1 Hinweis" : below + " Hinweise"} unter dem Skript</a>` : ""));
+            } else {
+                const followUps = problems.filter(p => p.followUp).length;
+                const real = problems.length - followUps;
+                setStatus("fail", `${real === 1 ? "1 Zeile" : real + " Zeilen"} von ${executedLines} mit Fehler` +
+                    (followUps > 0 ? `, dazu ${followUps === 1 ? "1 Folgefehler" : followUps + " Folgefehler"}` : "") +
+                    ` – ${objectText} in der Konstruktion. Die Fehlerzeilen sind im Skript rot markiert. ` +
+                    `<a class="action-link" onclick="scrollToMessages()">Zu den Meldungen</a>`);
+            }
+        }
+
+        function showNotes(notes) {
+            const box = document.getElementById("hint-box");
+            if (!notes || notes.length === 0) {
+                box.style.display = "none";
+                box.innerHTML = "";
+                return;
+            }
+            // Zwei Gruppen: was der Editor selbst korrigiert hat, und worauf man achten sollte.
+            const isFix = note => /^Automatisch (bereinigt|angepasst)/.test(note);
+            const fixes = notes.filter(isFix).map(note =>
+                note.replace(/^Automatisch (?:bereinigt|angepasst)(?: \(([^)]*)\))?:\s?/, (all, where) => where ? where + ": " : ""));
+            const hints = notes.filter(note => !isFix(note));
+            let html = "";
+            if (fixes.length > 0) {
+                html += "<strong>Automatisch korrigiert</strong> (das Skript im Editor bleibt, wie es ist)<br>" + fixes.join("<br>");
+                if (cleanedScript) html += `<br><a class="action-link" onclick="applyCleanedScript()">Bereinigtes Skript in den Editor übernehmen</a>`;
+            }
+            if (hints.length > 0) html += (html ? "<br><br>" : "") + "<strong>Hinweise</strong><br>" + hints.join("<br>");
+            box.innerHTML = html;
+            box.style.display = "block";
         }
 
         function showCasInfo(infos) {
@@ -607,7 +1840,8 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
 
         function assignmentTarget(line) {
             // name = … oder name(x, …) = … ; x, y, z sind Gleichungen, keine Zuweisungen
-            const m = line.match(/^\s*([A-Za-z][A-Za-z0-9]*(?:_\{[^}]*\}|_[A-Za-z0-9]+)?)\s*(\([^()]*\))?\s*=(?!=)\s*(.+)$/);
+            // Namen dürfen auch Umlaute und griechische Buchstaben enthalten (höhe, α, γ_{1}).
+            const m = line.match(/^\s*([A-Za-zÄÖÜäöüßα-ωΑ-Ω][A-Za-z0-9ÄÖÜäöüßα-ωΑ-Ω]*(?:_\{[^}]*\}|_[A-Za-z0-9]+)?)\s*(\([^()]*\))?\s*=(?!=)\s*(.+)$/);
             if (!m || ["x", "y", "z"].includes(m[1])) return null;
             return { name: m[1], args: m[2] || "", rhs: m[3] };
         }
@@ -618,14 +1852,10 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
 
         function unknownName(expr) {
             // Liefert den ersten Namen vor "(", der weder Befehl noch Funktion noch definiert ist.
-            const builtins = ["sin", "cos", "tan", "cot", "sec", "csc", "arcsin", "arccos", "arctan", "asin", "acos", "atan",
-                "sinh", "cosh", "tanh", "exp", "ln", "log", "lg", "ld", "sqrt", "cbrt", "nroot", "abs", "sgn", "sign",
-                "floor", "ceil", "round", "random", "gamma", "beta", "erf", "real", "imaginary", "conjugate", "arg",
-                "x", "y", "z", "fractionalPart"];
             const defined = new Set(casCells().map(c => ((c.match(/<inputCell>\s*<expression value="\s*([A-Za-z][A-Za-z0-9_{}]*)\s*\([^"]*:=/) || [])[1])).filter(Boolean));
             const names = [...expr.matchAll(/([A-Za-zÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß_]*)\s*\(/g)].map(m => m[1]);
             for (const n of names) {
-                const ok = allCommandNames.has(n.toLowerCase()) || builtins.includes(n) || ggbApplet.exists(n) || defined.has(n);
+                const ok = allCommandNames.has(n.toLowerCase()) || BUILTIN_FUNCTIONS.includes(n) || ggbApplet.exists(n) || defined.has(n);
                 if (!ok) return n;
             }
             return null;
@@ -634,13 +1864,18 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
         function ensureCasView() {
             // Öffnet die CAS-Ansicht (Kürzel C) zusätzlich zu den offenen Ansichten.
             // Rückgabe true, wenn sie gerade erst geöffnet wurde.
+            return ensureView("8", "C");
+        }
+
+        function ensureView(viewId, letter) {
+            // Öffnet in Classic eine Ansicht zusätzlich zu den offenen (CAS: "8"/"C", 3D-Grafik: "512"/"T").
             let xml = "";
             try { xml = ggbApplet.getPerspectiveXML(); } catch (e) { return false; }
             const visible = [...xml.matchAll(/<view id="(\d+)"[^>]*visible="true"/g)].map(m => m[1]);
-            if (visible.includes("8")) return false;
-            const letters = { "1": "G", "2": "A", "4": "S", "16": "D", "32": "L", "64": "B", "512": "T" };
+            if (visible.includes(viewId)) return false;
+            const letters = { "1": "G", "2": "A", "4": "S", "8": "C", "16": "D", "32": "L", "64": "B", "512": "T" };
             const current = visible.map(id => letters[id] || "").join("");
-            ggbApplet.setPerspective((current || "AG") + "C");
+            ggbApplet.setPerspective((current || "AG") + letter);
             return true;
         }
 
@@ -652,6 +1887,17 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 if (label === name) return k + 1;
             }
             return 0;
+        }
+
+        function moveAside(name) {
+            // Gibt einem automatisch angelegten Objekt einen freien Namen (a -> a_{1}, E_{1} -> E_{1}').
+            // Rückgabe: der neue Name, oder "" wenn das Umbenennen nicht gelingt.
+            for (let k = 1; k <= 20; k++) {
+                const candidate = name.includes("_") ? name + "'".repeat(k) : name + "_{" + k + "}";
+                if (ggbApplet.exists(candidate)) continue;
+                try { return ggbApplet.renameObject(name, candidate) ? candidate : ""; } catch (e) { return ""; }
+            }
+            return "";
         }
 
         function nameClashMessage(name) {
@@ -678,7 +1924,12 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
                 return { ok: false, message: "" };
             }
             if (/^\{\s*\}$/.test(probe)) {
-                return { ok: false, message: "Auch im CAS ergibt sich die leere Menge {} – Ansatz prüfen (Tippfehler, Parameter e, zu viele oder zu wenige Bedingungen)." };
+                // Der Hinweis auf den Ansatz passt nur zu Gleichungen; bei Tangente, Schnittpunkt usw. fehlt schlicht ein Ergebnis.
+                return {
+                    ok: false, message: /(Solve|Solutions)\s*[\[(]/.test(rhs)
+                        ? "Auch im CAS ergibt sich die leere Menge {} – Ansatz prüfen (Tippfehler, Parameter e, zu viele oder zu wenige Bedingungen)."
+                        : "GeoGebra findet für diese Zeile kein Ergebnis, auch das CAS liefert die leere Menge {}. Passen die Objekte zum Befehl (bei Tangente zum Beispiel ein Punkt außerhalb des Kreises)?"
+                };
             }
             let input = rhs;
             if (target) {
@@ -746,14 +1997,13 @@ Ausführen( Folge("ShowLabel(" + Name(Element(Liste, i)) + ", false)", i, 1, Len
 
         function clearScript() {
             editor.setValue("");
-            document.getElementById("error-log").style.display = "none";
+            clearMessages();
         }
 
         function clearGeoGebra() {
             if (typeof ggbApplet !== "undefined" && ggbApplet) {
                 ggbApplet.newConstruction();
-                document.getElementById("error-log").style.display = "none";
-                showCasInfo([]);
+                clearMessages();
             }
         }
     </script>
